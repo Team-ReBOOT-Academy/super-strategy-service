@@ -1,0 +1,13 @@
+.git
+.gitattributes
+.gitignore
+.gradle
+.idea
+.env
+.env.example
+build
+docs
+*.iml
+HELP.md
+README.md
+gradlew.bat

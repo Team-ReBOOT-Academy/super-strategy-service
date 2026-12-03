@@ -1,8 +1,9 @@
 package ru.ssp55.superstrategyservice.health.app;
 
-import ru.ssp55.superstrategyservice.health.core.ServiceComponentStatus;
+import ru.ssp55.superstrategyservice.health.core.ServiceComponentHealth;
 
 public interface ServiceComponent {
     String getComponentName();
-    ServiceComponentStatus getComponentStatus();
+
+    ServiceComponentHealth checkHealth();
 }

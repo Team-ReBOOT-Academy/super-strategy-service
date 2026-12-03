@@ -1,5 +1,8 @@
 package ru.ssp55.superstrategyservice.health.core;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ServiceComponentHealth(
         ServiceComponentStatus status,
         String details
@@ -16,7 +19,7 @@ public record ServiceComponentHealth(
         return new ServiceComponentHealth(ServiceComponentStatus.DOWN, details);
     }
 
-    public static ServiceComponentHealth degraded(String details) {
-        return new ServiceComponentHealth(ServiceComponentStatus.DEGRADED, details);
+    public static ServiceComponentHealth unknown(String details) {
+        return new ServiceComponentHealth(ServiceComponentStatus.UNKNOWN, details);
     }
 }

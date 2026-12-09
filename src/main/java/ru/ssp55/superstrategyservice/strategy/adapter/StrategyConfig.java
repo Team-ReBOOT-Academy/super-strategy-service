@@ -13,16 +13,20 @@ import ru.ssp55.superstrategyservice.strategy.app.EmaCrossoverTradingStrategy;
 import ru.ssp55.superstrategyservice.strategy.app.PositionStore;
 import ru.ssp55.superstrategyservice.strategy.app.ProcessedExecutionResultStore;
 import ru.ssp55.superstrategyservice.strategy.app.StrategyStateStore;
+import ru.ssp55.superstrategyservice.strategy.app.SwitchableTradingStrategy;
 import ru.ssp55.superstrategyservice.strategy.app.UpdatePositionFromResultUseCase;
+import ru.ssp55.superstrategyservice.strategy.core.AlternatingTestTradingStrategy;
 import ru.ssp55.superstrategyservice.strategy.core.EmaCrossoverEngine;
 import ru.ssp55.superstrategyservice.strategy.core.EmaStrategyParameters;
+import ru.ssp55.superstrategyservice.strategy.core.StrategyType;
+
+import java.util.Map;
 
 /**
- * Сборка Spring-бинов торговой стратегии. Хранилища состояния поставляются модулем persistence.
+ * Сборка Spring-бинов торговой стратегии с поддержкой переключения без перезапуска сервиса.
  */
 @Slf4j
 @Configuration
-@ConditionalOnKafkaEnabled
 @EnableConfigurationProperties(StrategyProperties.class)
 public class StrategyConfig {
 
@@ -42,27 +46,35 @@ public class StrategyConfig {
     }
 
     @Bean
-    public TradingStrategy tradingStrategy(
+    public SwitchableTradingStrategy switchableTradingStrategy(
             StrategyProperties properties,
             EmaCrossoverEngine engine,
             StrategyStateStore stateStore,
             PositionStore positionStore,
             EmaStrategyParameters parameters
     ) {
-        if ("HOLD".equalsIgnoreCase(properties.active())) {
-            log.info("Active trading strategy: HOLD");
-            return new HoldTradingStrategy();
-        }
+        Map<StrategyType, TradingStrategy> strategies = Map.of(
+                StrategyType.EMA_CROSSOVER,
+                new EmaCrossoverTradingStrategy(engine, stateStore, positionStore, parameters),
+                StrategyType.HOLD,
+                new HoldTradingStrategy(),
+                StrategyType.ALTERNATING,
+                new AlternatingTestTradingStrategy(parameters.defaultLots())
+        );
+
+        StrategyType initialType = resolveInitialStrategy(properties.active());
         log.info(
-                "Active trading strategy: EMA_CROSSOVER (fast={}, slow={}, lots={})",
+                "Active trading strategy: {} (emaFast={}, emaSlow={}, lots={})",
+                initialType,
                 parameters.fastPeriod(),
                 parameters.slowPeriod(),
                 parameters.defaultLots()
         );
-        return new EmaCrossoverTradingStrategy(engine, stateStore, positionStore, parameters);
+        return new SwitchableTradingStrategy(strategies, initialType);
     }
 
     @Bean
+    @ConditionalOnKafkaEnabled
     public UpdatePositionFromResultUseCase updatePositionFromResultUseCase(
             ServiceIdentity serviceIdentity,
             PositionStore positionStore,
@@ -75,5 +87,17 @@ public class StrategyConfig {
                 processedStore,
                 transactionRunner
         );
+    }
+
+    private static StrategyType resolveInitialStrategy(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return StrategyType.EMA_CROSSOVER;
+        }
+        try {
+            return StrategyType.fromString(raw);
+        } catch (IllegalArgumentException e) {
+            log.warn("Unknown ACTIVE_STRATEGY_TYPE='{}'; falling back to EMA_CROSSOVER", raw);
+            return StrategyType.EMA_CROSSOVER;
+        }
     }
 }

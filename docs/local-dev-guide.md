@@ -30,14 +30,11 @@
 
 ## 2. Запуск сервиса без IDE
 
-### Вариант А: напрямую через Gradle (с загрузкой `.env`)
+### Вариант А: напрямую через Gradle (с автозагрузкой `.env`)
 
-Чтобы переменные из `.env` попали в окружение запускаемой программы в bash:
+Локальный `.env` загружается автоматически в кодировке `UTF-8` через `DotEnvEnvironmentPostProcessor` (дополнительный `source .env` в bash не нужен, при запуске из IntelliJ IDEA файл тоже подхватится сам; при этом переменные ОС или Docker всегда главнее `.env`):
 
 ```bash
-set -a
-source .env
-set +a
 ./gradlew bootRun
 ```
 
@@ -53,7 +50,11 @@ set +a
 curl -i http://localhost:8080/health
 ```
 
-Ожидаемый ответ: статус `200 OK` и JSON с полями `status`, `service`, `version`, `components`.
+Ожидаемый ответ: статус `200 OK` и JSON с полями `status`, `service`, `version`, `components` (при настроенной Kafka появится `messageBroker`).
+
+> **Частые подсказки при локальной диагностике:**
+> - **VPN и брокер Kafka:** при включённом VPN подключение к `omsu.7bits.it:9094` может блокироваться, из-за чего `messageBroker` покажет `DOWN` (`status: DEGRADED`). Для работы с платформой VPN нужно выключить.
+> - **Свечи не появляются в логах после `Registration confirmed`:** проверь во вкладке *Replay* платформы *Trading Replay*, запущен ли сейчас активный прогон и совпадает ли тема запуска с `CANDLE_TOPIC` в `.env`.
 
 ---
 

@@ -1,6 +1,6 @@
 # super-strategy-service
 
-Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас в `master` реализован запускаемый каркас на Spring Boot (Задание 1): базовая структура слоёв, корректное завершение работы (`graceful shutdown`), `Dockerfile` и эндпоинт проверки состояния `GET /health`.
+Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас в `master` выполнены Задания 1 и 2: каркас Spring Boot (`core / app / adapter`), `GET /health` с проверкой `messageBroker`, автозагрузка `.env` в UTF-8, подключение к защищённой Kafka (`SASL_SSL` / `SCRAM-SHA-256`), регистрация сервиса на платформе, отправка `heartbeat` и приём закрытых свечей `market.candle.closed` со структурированным `logstash`-логированием.
 
 - **Автор:** Плоцкий Роман, группа МПБ-401
 - **Доска задач (GitHub Project):** [Team ReBOOT Academy / super-strategy-service](https://github.com/orgs/Team-ReBOOT-Academy/projects/3)
@@ -37,7 +37,7 @@
 ./gradlew test
 ```
 
-Запуск приложения (если используете `.env`, предварительно загрузите переменные в bash через `set -a; source .env; set +a`):
+Запуск приложения (локальный `.env` загружается автоматически в UTF-8 через `DotEnvEnvironmentPostProcessor`, переменные ОС и Docker имеют приоритет):
 ```bash
 ./gradlew bootRun
 ```
@@ -73,12 +73,16 @@ docker stop super-strategy-service
 curl -i http://localhost:8080/health
 ```
 
-Пример ответа (`HTTP 200`, `Content-Type: application/json`) на текущем этапе Задания 1 (компоненты `messageBroker` и `database` появятся по мере подключения Kafka и PostgreSQL в Заданиях 2 и 5):
+Пример ответа (`HTTP 200`, `Content-Type: application/json`) при подключённой Kafka (без настроенной Kafka объект `components` пуст `{}`; компонент `database` добавится на Задании 5):
 ```json
 {
   "status": "UP",
   "service": "super-strategy-service",
   "version": "1.0.0",
-  "components": {}
+  "components": {
+    "messageBroker": {
+      "status": "UP"
+    }
+  }
 }
 ```

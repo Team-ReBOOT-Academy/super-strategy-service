@@ -5,7 +5,6 @@ import org.springframework.context.annotation.Configuration;
 import ru.ssp55.superstrategyservice.recommendation.app.ProcessCandleRecommendationUseCase;
 import ru.ssp55.superstrategyservice.recommendation.app.PublishEligibilityPort;
 import ru.ssp55.superstrategyservice.recommendation.app.RecommendationEventPublisher;
-import ru.ssp55.superstrategyservice.recommendation.core.HoldTradingStrategy;
 import ru.ssp55.superstrategyservice.recommendation.core.TradingStrategy;
 import ru.ssp55.superstrategyservice.registration.app.ManageRegistrationUseCase;
 import ru.ssp55.superstrategyservice.registration.core.ServiceIdentity;
@@ -20,11 +19,6 @@ import java.time.Clock;
 @Configuration
 @ConditionalOnKafkaEnabled
 public class RecommendationConfig {
-
-    @Bean
-    public TradingStrategy tradingStrategy() {
-        return new HoldTradingStrategy();
-    }
 
     @Bean
     public PublishEligibilityPort publishEligibilityPort(ManageRegistrationUseCase manageRegistrationUseCase) {

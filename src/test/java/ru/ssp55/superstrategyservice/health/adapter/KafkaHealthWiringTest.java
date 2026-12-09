@@ -14,7 +14,9 @@ import static org.assertj.core.api.Assertions.assertThat;
         "app.kafka.enabled=true",
         "app.kafka.bootstrap-servers=127.0.0.1:19092",
         "app.kafka.security-protocol=PLAINTEXT",
-        "app.health.kafka.validation-timeout-ms=500"
+        "app.health.kafka.validation-timeout-ms=500",
+        "app.platform.identity.secret-key=test-key",
+        "spring.kafka.listener.auto-startup=false"
 })
 class KafkaHealthWiringTest {
 

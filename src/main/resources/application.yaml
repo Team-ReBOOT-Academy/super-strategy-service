@@ -11,6 +11,11 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
 
+logging:
+  structured:
+    format:
+      console: ${LOG_STRUCTURED_FORMAT:logstash}
+
 app:
   strategy:
     active: ${ACTIVE_STRATEGY_TYPE:EMA_CROSSOVER}
@@ -19,6 +24,22 @@ app:
       validation-timeout-seconds: ${HEALTH_DB_TIMEOUT_SECONDS:2}
     kafka:
       validation-timeout-ms: ${HEALTH_KAFKA_TIMEOUT_MS:2000}
+  platform:
+    identity:
+      account-id: ${ACCOUNT_ID:plotskiy-ra}
+      account-name: ${ACCOUNT_NAME:Плоцкий Роман}
+      group-id: ${GROUP_ID:МПБ-401}
+      strategy-id: ${STRATEGY_ID:super-strategy-service}
+      strategy-name: ${STRATEGY_NAME:Multi-Strategy Service}
+      service-name: ${SERVICE_NAME:${spring.application.name}}
+      secret-key: ${ACCOUNT_SECRET_KEY:${KAFKA_USERNAME:}}
+      description: ${STRATEGY_DESCRIPTION:Сервис торговых стратегий для платформы Trading Replay.}
+    registration:
+      initial-delay-ms: ${REGISTRATION_INITIAL_DELAY_MS:1000}
+      retry-delay-ms: ${REGISTRATION_RETRY_DELAY_MS:5000}
+    heartbeat:
+      initial-delay-ms: ${HEARTBEAT_INITIAL_DELAY_MS:5000}
+      interval-ms: ${HEARTBEAT_INTERVAL_MS:5000}
   kafka:
     enabled: ${KAFKA_ENABLED:true}
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}

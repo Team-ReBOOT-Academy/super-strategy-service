@@ -7,10 +7,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import ru.ssp55.superstrategyservice.recommendation.core.HoldTradingStrategy;
 import ru.ssp55.superstrategyservice.recommendation.core.TradingStrategy;
+import ru.ssp55.superstrategyservice.registration.core.ServiceIdentity;
 import ru.ssp55.superstrategyservice.shared.adapter.kafka.ConditionalOnKafkaEnabled;
 import ru.ssp55.superstrategyservice.strategy.app.EmaCrossoverTradingStrategy;
 import ru.ssp55.superstrategyservice.strategy.app.PositionStore;
 import ru.ssp55.superstrategyservice.strategy.app.StrategyStateStore;
+import ru.ssp55.superstrategyservice.strategy.app.UpdatePositionFromResultUseCase;
 import ru.ssp55.superstrategyservice.strategy.core.EmaCrossoverEngine;
 import ru.ssp55.superstrategyservice.strategy.core.EmaStrategyParameters;
 
@@ -69,5 +71,13 @@ public class StrategyConfig {
                 parameters.defaultLots()
         );
         return new EmaCrossoverTradingStrategy(engine, stateStore, positionStore, parameters);
+    }
+
+    @Bean
+    public UpdatePositionFromResultUseCase updatePositionFromResultUseCase(
+            ServiceIdentity serviceIdentity,
+            PositionStore positionStore
+    ) {
+        return new UpdatePositionFromResultUseCase(serviceIdentity, positionStore);
     }
 }

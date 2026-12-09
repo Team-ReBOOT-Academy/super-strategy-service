@@ -43,9 +43,9 @@ flowchart LR
 ## 2. Крупноузловая компонентная схема (Component Diagram)
 
 Сервис проектируется по принципам **DDD**, **Clean Architecture** (слои **`adapter` → `app` → `core`**) и **SOLID**:
-- Ограниченные контексты (Bounded Contexts): уже реализованы `health`, `registration`, `market`, `shared`; на этапах 3–4 добавляется `recommendation` / `strategy`.
+- Ограниченные контексты (Bounded Contexts): `health`, `registration`, `market`, `recommendation`, `strategy`, `persistence`, `shared`.
 - Ядро (`core`) не зависит от Spring, Kafka, Jackson и PostgreSQL.
-- Слой сценариев (`app`) работает с внешним миром и хранилищем **только через узкие интерфейсы портов (`Storage Ports` и порты брокера)**. Благодаря этому на этапах 1–4 используются `InMemory`-адаптеры, а на этапе 5 подключается адаптер **PostgreSQL + Flyway** без изменения бизнес-логики.
+- Слой сценариев (`app`) работает с внешним миром и хранилищем **только через узкие интерфейсы портов (`Storage Ports` и порты брокера)**. В приложении порты хранения реализованы адаптерами **PostgreSQL + Flyway + Spring Data JPA** (контекст `persistence`), а для быстрых автономных модульных тестов доступны лёгкие `InMemory`-реализации без изменения бизнес-логики.
 
 ```mermaid
 flowchart TB
@@ -56,20 +56,20 @@ flowchart TB
     end
 
     subgraph Service["super-strategy-service (Spring Boot, Java 27)"]
-        subgraph Adapter["Слой adapter (HTTP, Kafka, сменяемые адаптеры хранения)"]
+        subgraph Adapter["Слой adapter (HTTP, Kafka, адаптеры хранения)"]
             HealthCtrl["HealthController & HealthChecks (GET /health)"]
             KafkaReg["KafkaRegistration & Heartbeat Adapter"]
             KafkaMarket["KafkaMarket & Recommendation Adapter"]
-            InMemAdapter["InMemory Storage Adapter (этапы 1–4)"]
-            PgAdapter["PostgreSQL + Flyway Adapter (этап 5)"]
+            InMemAdapter["InMemory Adapters (для unit-тестов)"]
+            PgAdapter["PostgreSQL + Flyway + JPA Adapter"]
         end
 
         subgraph App["Слой app (сценарии и порты хранения)"]
-            HealthSvc["HealthCheckService"]
-            RegSvc["RegistrationService"]
-            CandleSvc["CandleProcessingService"]
-            RecoverySvc["StateRecoveryService"]
-            StoragePorts["Storage Ports (CandleStore, StrategyStateStore, ProcessedEventStore)"]
+            HealthSvc["CheckComponentHealthService"]
+            RegSvc["ManageRegistration & Heartbeat UseCases"]
+            CandleSvc["ReceiveMarketCandle & ProcessRecommendation"]
+            RecoverySvc["RestoreStrategyStateUseCase"]
+            StoragePorts["Storage Ports (StrategyStateStore, PositionStore, RecommendationPersistencePort, TransactionRunner)"]
         end
 
         subgraph Core["Слой core (чистая доменная логика)"]
@@ -101,7 +101,7 @@ flowchart TB
     RecoverySvc --> StrategyEngine
 
     InMemAdapter -.->|"Реализует"| StoragePorts
-    PgAdapter -.->|"Реализует (с этапа 5)"| StoragePorts
+    PgAdapter -.->|"Реализует"| StoragePorts
     PgAdapter -->|"SQL / JDBC"| PG
 ```
 
@@ -112,13 +112,13 @@ flowchart TB
 | `adapter` | `HealthController & HealthChecks` | Отдаёт `GET /health` в едином JSON-формате; проверяет подключённые компоненты (БД, Kafka) без утечки секретов |
 | `adapter` | `KafkaRegistration & Heartbeat Adapter` | Отправляет `account.registration.request`, слушает `account.registration.result`, публикует `account.service.heartbeat` раз в ~5 секунд |
 | `adapter` | `KafkaMarket & Recommendation Adapter` | Читает `CANDLE_TOPIC` и `strategy.recommendation.result`, валидирует общую обёртку, публикует `strategy.recommendation.created`, вручную подтверждает оффсеты |
-| `adapter` | `InMemory Storage Adapter` | Лёгкая реализация портов хранения в памяти для этапов до подключения PostgreSQL (Задание 1–4) |
-| `adapter` | `PostgreSQL + Flyway Adapter` | Единственная реляционная БД проекта (Задание 5): миграции Flyway, уникальность `sourceEventId`, транзакционное сохранение свечей, рекомендаций и состояния |
-| `app` | `HealthCheckService` | Агрегирует статусы зарегистрированных компонентов (`UP`, `DOWN`, `UNKNOWN`) в общий статус сервиса (`UP` или `DEGRADED`) |
-| `app` | `RegistrationService` | Управляет жизненным циклом регистрации (`REGISTERED` / `REJECTED`), блокирует публикацию рекомендаций при отказе |
-| `app` | `CandleProcessingService` | Оркестрирует приём свечи, проверку идемпотентности, расчёт стратегии и формирование ответа через порты хранения |
-| `app` | `StateRecoveryService` | Восстанавливает окно последних свечей, состояние индикаторов/позиций и последний `sequenceNumber` через порты хранения при запуске |
-| `app` | `Storage Ports` | Интерфейсы сохранения свечей, рекомендаций, обработанных `sourceEventId` и состояния стратегии; изолируют `app` и `core` от конкретной СУБД |
+| `adapter` | `InMemory Adapters` | Лёгкая реализация портов хранения в памяти для изолированных модульных тестов |
+| `adapter` | `PostgreSQL + Flyway + JPA Adapter` | Единственная реляционная БД проекта (`persistence/adapter`): миграции Flyway `V1`, уникальность `sourceEventId`, транзакционное сохранение свечей, рекомендаций, позиций и состояния |
+| `app` | `CheckComponentHealthService` | Агрегирует статусы зарегистрированных компонентов (`UP`, `DOWN`, `UNKNOWN`) в общий статус сервиса (`UP` или `DEGRADED`) |
+| `app` | `ManageRegistrationUseCase` & `SendHeartbeatUseCase` | Управляют жизненным циклом регистрации (`REGISTERED` / `REJECTED`), отправкой `heartbeat` и блокировкой рекомендаций при отказе |
+| `app` | `ReceiveMarketCandleUseCase` & `ProcessCandleRecommendationUseCase` | Оркестрируют приём свечи, транзакционную проверку `sourceEventId`, расчёт стратегии и публикацию `strategy.recommendation.created` |
+| `app` | `RestoreStrategyStateUseCase` | Восстанавливает окно последних свечей, состояние индикаторов/позиций и последний `sequenceNumber` из БД при запуске |
+| `app` | `Storage Ports` | Интерфейсы `StrategyStateStore`, `PositionStore`, `RecommendationPersistencePort`, `ProcessedExecutionResultStore`, `TransactionRunner`; изолируют `app` и `core` от конкретной СУБД |
 | `core` | `Domain Models` | Неизменяемые модели свечи, инструмента, рекомендации, состояния регистрации и позиции с ценами в `BigDecimal` |
 | `core` | `Strategy Engine (EMA 9/21)` | Хранение окна по `runId + instrument`, режим прогрева `HOLD`, расчёт `EMA(9)/EMA(21)`, `confidence` и `reason` |
 | `core` | `SessionPhase Policy` | Учёт `tradingDate` и `sessionPhase`: запрет открытий в `FLATTEN` / `OUTSIDE_MAIN_SESSION` и явное закрытие позиции (`CLOSE`) |

@@ -86,7 +86,7 @@ docker run --rm --env-file .env -p 8080:8080 --name super-strategy-service super
 docker stop super-strategy-service
 ```
 
-### Основные команды Docker Compose (появятся на Задании 5)
+### Основные команды Docker Compose (изолированная PostgreSQL и стек)
 
 ```bash
 # Поднять PostgreSQL в фоне (-d = detached)
@@ -111,7 +111,7 @@ docker compose down -v
 
 ## 4. Работа с PostgreSQL через консоль (без страха)
 
-Когда на Задании 5 в `docker-compose.yml` будет запущен контейнер `postgres`, вам даже не нужно подключаться к системной БД — заходите прямо внутрь контейнера командой:
+После запуска контейнера `postgres` из `docker-compose.yml` вам даже не нужно подключаться к системной БД — заходите прямо внутрь контейнера командой:
 
 ```bash
 docker compose exec postgres psql -U strategy -d super_strategy

@@ -6,7 +6,7 @@
 
 ## 1. Общая идея и расширяемость
 
-Вся торговая логика изолирована в слое `core` за единым интерфейсом `Strategy`. Это позволяет менять алгоритм через параметр окружения `ACTIVE_STRATEGY_TYPE` или добавлять новые стратегии (например, пробой полос Боллинджера) без изменений в слоях работы с Kafka и PostgreSQL.
+Вся торговая логика изолирована в слое `core` за единым интерфейсом `TradingStrategy`. Это позволяет менять алгоритм через параметр окружения `ACTIVE_STRATEGY_TYPE` или добавлять новые стратегии (например, пробой полос Боллинджера) без изменений в слоях работы с Kafka и PostgreSQL.
 
 Основная активная стратегия — **EMA Crossover (9/21)** на минутных свечах:
 - **Быстрая EMA (`EMA_9`)** быстро реагирует на изменение цены закрытия (`close`).
@@ -47,7 +47,7 @@
 
 | Параметр ENV | Значение по умолчанию | Назначение |
 | --- | --- | --- |
-| `ACTIVE_STRATEGY_TYPE` | `EMA_CROSSOVER` | Выбранная реализация `Strategy` |
+| `ACTIVE_STRATEGY_TYPE` | `EMA_CROSSOVER` | Выбранная реализация `TradingStrategy` (`EMA_CROSSOVER` или `HOLD`) |
 | `STRATEGY_EMA_FAST_PERIOD` | `9` | Период быстрой EMA |
 | `STRATEGY_EMA_SLOW_PERIOD` | `21` | Период медленной EMA (и минимальный размер окна прогрева) |
 | `STRATEGY_DEFAULT_LOTS` | `1` | Базовое количество лотов для рекомендаций `BUY` / `SELL` |
@@ -62,8 +62,8 @@
   - `signal = "HOLD"`
   - `confidence = 0`
   - `suggestedQuantity = 0`
-  - `reason` явно поясняет прогрев (например: `"Прогрев индикаторов: накоплено 12 из 21 свечей."`)
-  - `metadata` содержит `{"warmup": true, "candlesCollected": 12, "requiredCandles": 21}`.
+  - `reason` явно поясняет прогрев (например: `"Прогрев EMA(9/21): накоплено 12 из 21 свечей."`)
+  - `metadata` содержит `{"tradingDate": "2026-12-09", "sessionPhase": "MAIN_SESSION", "warmup": true, "candlesCollected": 12, "requiredCandles": 21}`.
 
 ---
 
@@ -87,15 +87,15 @@
      - `signal = "SELL"`
      - `suggestedQuantity = positionQuantity / lotSize` (округлённое до целых лотов, минимум `1` при ненулевой позиции)
      - `confidence = 1.0`
-     - `reason = "Закрытие внутридневной длинной позиции в фазе FLATTEN."`
-     - `metadata = {"positionEffect": "CLOSE", "targetPosition": 0}`
-   - Если позиция меньше нуля (короткая позиция), аналогично формируется `signal = "BUY"` с `metadata = {"positionEffect": "CLOSE", "targetPosition": 0}`.
+     - `reason = "Закрытие внутридневной позиции (10 бумаг) в фазе FLATTEN."`
+     - `metadata = {"tradingDate": "2026-12-09", "sessionPhase": "FLATTEN", "positionEffect": "CLOSE", "targetPosition": 0, "currentPositionShares": 10}`
+   - Если позиция меньше нуля (короткая позиция), аналогично формируется `signal = "BUY"` с `metadata.positionEffect = "CLOSE"`, `metadata.targetPosition = 0`.
 3. **Ответственность стратегии:** закрытие торгового дня реализовано как явное правило самой стратегии, а не как расчёт на принудительное закрытие со стороны портфеля.
 
 ---
 
 ## 6. Пример заполнения `metadata` и `reason`
 
-- **Прогрев:** `reason = "Прогрев EMA(9/21): 8 из 21 свечей"`, `metadata = {"warmup": true, "candlesCollected": 8, "requiredCandles": 21}`.
-- **Сигнал `BUY`:** `reason = "Быстрая EMA(9)=281.65 пересекла медленную EMA(21)=281.40 снизу вверх"`, `metadata = {"fastEma": "281.6500", "slowEma": "281.4000", "prevFastEma": "281.3500", "prevSlowEma": "281.3800", "windowSize": 21}`.
-- **Закрытие дня (`FLATTEN`):** `reason = "Закрытие внутридневной позиции перед окончанием торговой сессии"`, `metadata = {"positionEffect": "CLOSE", "targetPosition": 0}`.
+- **Прогрев:** `reason = "Прогрев EMA(9/21): накоплено 8 из 21 свечей."`, `metadata = {"tradingDate": "2026-12-09", "sessionPhase": "MAIN_SESSION", "warmup": true, "candlesCollected": 8, "requiredCandles": 21}`.
+- **Сигнал `BUY`:** `reason = "Быстрая EMA(9)=281.6500 пересекла медленную EMA(21)=281.4000 снизу вверх."`, `metadata = {"tradingDate": "2026-12-09", "sessionPhase": "MAIN_SESSION", "windowSize": 21, "fastEma": "281.6500", "slowEma": "281.4000", "prevFastEma": "281.3500", "prevSlowEma": "281.3800"}`.
+- **Закрытие дня (`FLATTEN`):** `reason = "Закрытие внутридневной позиции (10 бумаг) в фазе FLATTEN."`, `metadata = {"tradingDate": "2026-12-09", "sessionPhase": "FLATTEN", "positionEffect": "CLOSE", "targetPosition": 0, "currentPositionShares": 10}`.

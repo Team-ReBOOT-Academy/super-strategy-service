@@ -44,14 +44,14 @@ app:
       validation-timeout-ms: ${HEALTH_KAFKA_TIMEOUT_MS:2000}
   platform:
     identity:
-      account-id: ${ACCOUNT_ID:plotskiy-ra}
-      account-name: ${ACCOUNT_NAME:Плоцкий Роман}
-      group-id: ${GROUP_ID:МПБ-401}
+      account-id: ${ACCOUNT_ID}
+      account-name: ${ACCOUNT_NAME:Иванов Иван}
+      group-id: ${GROUP_ID:Группа 1}
       strategy-id: ${STRATEGY_ID:super-strategy-service}
       strategy-name: ${STRATEGY_NAME:Multi-Strategy Service}
       service-name: ${SERVICE_NAME:${spring.application.name}}
       secret-key: ${ACCOUNT_SECRET_KEY:${KAFKA_USERNAME:}}
-      description: ${STRATEGY_DESCRIPTION:Сервис торговых стратегий для платформы Trading Replay.}
+      description: ${STRATEGY_DESCRIPTION:Сервис торговых стратегий.}
     registration:
       initial-delay-ms: ${REGISTRATION_INITIAL_DELAY_MS:1500}
       retry-delay-ms: ${REGISTRATION_RETRY_DELAY_MS:10000}

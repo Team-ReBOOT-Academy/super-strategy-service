@@ -87,7 +87,7 @@ class CheckComponentHealthServiceTest {
     void returnsDegradedAndDoesNotLeakExceptionMessageWhenComponentThrows() {
         var service = new CheckComponentHealthService(
                 List.of(component("database", () -> {
-                    throw new IllegalStateException("jdbc:h2 password=super-secret");
+                    throw new IllegalStateException("jdbc:postgresql://localhost:5433/super_strategy password=super-secret");
                 })),
                 SERVICE_NAME,
                 SERVICE_VERSION

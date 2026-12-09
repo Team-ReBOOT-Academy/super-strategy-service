@@ -1,6 +1,6 @@
 # super-strategy-service
 
-Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`). Сейчас в `master` реализован запускаемый каркас на Spring Boot (Задание 1): встроенная БД H2, корректное завершение работы (`graceful shutdown`), `Dockerfile` и эндпоинт проверки состояния `GET /health`.
+Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас в `master` реализован запускаемый каркас на Spring Boot (Задание 1): базовая структура слоёв, корректное завершение работы (`graceful shutdown`), `Dockerfile` и эндпоинт проверки состояния `GET /health`.
 
 - **Автор:** Плоцкий Роман, группа МПБ-401
 - **Доска задач (GitHub Project):** [Team ReBOOT Academy / super-strategy-service](https://github.com/orgs/Team-ReBOOT-Academy/projects/3)
@@ -12,7 +12,7 @@
 | --- | --- |
 | [docs/project-description.md](docs/project-description.md) | Проектное описание: цели, границы, внешние системы, компоненты, роли, инструменты |
 | [docs/architecture.md](docs/architecture.md) | Контекстная и крупноузловая компонентная схемы (Mermaid), основные потоки данных |
-| [docs/use-cases-and-requirements.md](docs/use-cases-and-requirements.md) | Сценарии использования (`UC-1`..`UC-5`), требования (`FR`/`NFR`), риски и связь с Issues |
+| [docs/use-cases-and-requirements.md](docs/use-cases-and-requirements.md) | Единая диаграмма последовательностей с альтернативами, сценарии (`UC-1`..`UC-5`), требования (`FR`/`NFR`), риски |
 | [docs/strategy.md](docs/strategy.md) | Спецификация стратегии **EMA Crossover (9/21)**, прогрев, фазы сессии и закрытие дня |
 | [docs/local-dev-guide.md](docs/local-dev-guide.md) | Шпаргалка по локальному запуску, Git-потоку, Docker, Docker Compose и PostgreSQL |
 | [docs/platform/](docs/platform/) | Исходная документация преподавательской платформы *Trading Replay* |
@@ -73,16 +73,12 @@ docker stop super-strategy-service
 curl -i http://localhost:8080/health
 ```
 
-Пример ответа (`HTTP 200`, `Content-Type: application/json`):
+Пример ответа (`HTTP 200`, `Content-Type: application/json`) на текущем этапе Задания 1 (компоненты `messageBroker` и `database` появятся по мере подключения Kafka и PostgreSQL в Заданиях 2 и 5):
 ```json
 {
   "status": "UP",
   "service": "super-strategy-service",
   "version": "1.0.0",
-  "components": {
-    "database": {
-      "status": "UP"
-    }
-  }
+  "components": {}
 }
 ```

@@ -8,15 +8,6 @@ spring:
     version: ${APP_VERSION:1.0.0}
   lifecycle:
     timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
-  datasource:
-    url: ${DB_URL:jdbc:h2:mem:superstrategy;DB_CLOSE_DELAY=-1}
-    driver-class-name: ${DB_DRIVER:org.h2.Driver}
-    username: ${DB_USERNAME:sa}
-    password: ${DB_PASSWORD:}
-  jpa:
-    hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
-    open-in-view: false
 
 app:
   strategy:

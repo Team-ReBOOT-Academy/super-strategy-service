@@ -6,6 +6,90 @@
 
 ## 1. Сценарии использования (Use Cases)
 
+### Единая диаграмма последовательностей с альтернативами
+
+Диаграмма объединяет все ключевые сценарии работы сервиса (`UC-1`..`UC-5`), включая альтернативные ветки отказа регистрации, невалидных сообщений, дублей, нарушений порядка свечей, закрытия внутридневной позиции и проверки состояния.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Наблюдатель / Преподаватель
+    participant Platform as Платформа Trading Replay
+    participant Kafka as Брокер Kafka
+    participant Service as Сервис super-strategy-service
+    participant Storage as Хранилище (PostgreSQL / Порты)
+
+    Note over Service,Storage: Старт сервиса (UC-1, UC-5)
+    opt Восстановление состояния после перезапуска (UC-5)
+        Service->>Storage: Загрузить окно свечей, состояние индикаторов и последний sequenceNumber
+        Storage-->>Service: Восстановленный контекст по runId + instrument
+    end
+
+    Service->>Kafka: Подписка на account.registration.result, CANDLE_TOPIC, recommendation.result
+    Service->>Kafka: Публикация account.registration.request (secretKey, accountId, strategyId)
+    Kafka-->>Platform: Передача запроса регистрации
+    Platform-->>Kafka: account.registration.result
+    Kafka-->>Service: Доставка результата регистрации
+
+    alt Регистрация подтверждена (REGISTERED)
+        loop Каждые ~5 секунд
+            Service->>Kafka: account.service.heartbeat (status = UP, counters)
+            Kafka-->>Platform: Обновление статуса сервиса (ONLINE)
+        end
+    else Регистрация отклонена (REJECTED)
+        Service->>Service: Логирование причины без secretKey, блокировка публикаций рекомендаций
+    end
+
+    Note over Platform,Storage: Основной цикл обработки свечи (UC-2, UC-3, UC-4)
+    Platform->>Kafka: market.candle.closed (eventId, runId, ticker, sequenceNumber, sessionPhase)
+    Kafka-->>Service: Доставка события свечи
+
+    alt Невалидное сообщение или отсутствуют обязательные поля (UC-4)
+        Service->>Service: Логирование ошибки с eventId/correlationId, пропуск без падения
+    else Повторная доставка уже обработанного eventId (UC-4)
+        Service->>Storage: Проверка уникальности sourceEventId
+        Storage-->>Service: Дубликат обнаружен
+        Service->>Kafka: Подтверждение offset без повторного расчёта и публикации
+    else Новая корректная свеча (UC-2, UC-3)
+        Service->>Storage: Сохранение sourceEventId и свечи в транзакции
+
+        alt Пропуск или нарушение порядка sequenceNumber (UC-4)
+            Service->>Service: dataQuality = DEGRADED, безопасный сигнал HOLD
+        else Фаза FLATTEN и есть открытая позиция (UC-3)
+            Service->>Service: Закрытие позиции (SELL/BUY, positionEffect = CLOSE, targetPosition = 0)
+        else Фаза прогрева или OUTSIDE_MAIN_SESSION (UC-2, UC-3)
+            Service->>Service: Сигнал HOLD (confidence = 0, suggestedQuantity = 0, причина прогрева/фазы)
+        else Основная сессия MAIN_SESSION и прогрев завершён (UC-2)
+            Service->>Service: Расчёт EMA(9)/EMA(21) -> BUY / SELL / HOLD, confidence, reason
+        end
+
+        Service->>Storage: Транзакция: обновить состояние стратегии и сохранить рекомендацию
+        Service->>Kafka: Публикация strategy.recommendation.created (sourceEventId, correlationId, causationId)
+        Service->>Kafka: Ручное подтверждение offset
+        Kafka-->>Platform: Доставка рекомендации
+
+        opt Рекомендация принята в окно платформы (UC-2, UC-3)
+            Platform->>Kafka: strategy.recommendation.result
+            Kafka-->>Service: Результат исполнения и снимок портфеля
+            alt Операция исполнена (EXECUTED)
+                Service->>Storage: Обновить известную позицию по инструменту
+            else Отклонена или пропущена (REJECTED / SKIPPED)
+                Service->>Service: Логирование причины без изменения позиции
+            end
+        end
+    end
+
+    Note over Client,Storage: Диагностика работоспособности (UC-1)
+    opt Запрос GET /health без авторизации
+        Client->>Service: GET /health
+        alt Все подключённые компоненты доступны
+            Service-->>Client: HTTP 200 (status = UP)
+        else Сбой брокера Kafka или PostgreSQL
+            Service-->>Client: HTTP 200 (status = DEGRADED, details без секретов)
+        end
+    end
+```
+
 ### UC-1: Регистрация сервиса и подтверждение работоспособности
 
 - **Цель:** подключить сервис к учебной платформе *Trading Replay* и убедиться, что он виден в интерфейсе как активный участник (`ONLINE`), а диагностика доступна по HTTP.

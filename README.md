@@ -1,6 +1,6 @@
 # super-strategy-service
 
-Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас в `master` выполнены Задания 1 и 2: каркас Spring Boot (`core / app / adapter`), `GET /health` с проверкой `messageBroker`, автозагрузка `.env` в UTF-8, подключение к защищённой Kafka (`SASL_SSL` / `SCRAM-SHA-256`), регистрация сервиса на платформе, отправка `heartbeat` и приём закрытых свечей `market.candle.closed` со структурированным `logstash`-логированием.
+Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас в `master` выполнены Задания 1–3: каркас Spring Boot (`core / app / adapter`), `GET /health` с проверкой `messageBroker`, автозагрузка `.env` в UTF-8, подключение к защищённой Kafka (`SASL_SSL` / `SCRAM-SHA-256`), регистрация, `heartbeat`, приём и валидация `market.candle.closed` и сквозная публикация рекомендации `HOLD` в `strategy.recommendation.created`.
 
 - **Автор:** Плоцкий Роман, группа МПБ-401
 - **Доска задач (GitHub Project):** [Team ReBOOT Academy / super-strategy-service](https://github.com/orgs/Team-ReBOOT-Academy/projects/3)

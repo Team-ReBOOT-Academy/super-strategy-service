@@ -5,8 +5,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 import ru.ssp55.superstrategyservice.recommendation.app.RecommendationPersistencePort;
 import ru.ssp55.superstrategyservice.shared.app.TransactionRunner;
+import ru.ssp55.superstrategyservice.shared.core.RuntimeActivityCounters;
 import ru.ssp55.superstrategyservice.strategy.app.PositionStore;
 import ru.ssp55.superstrategyservice.strategy.app.ProcessedExecutionResultStore;
+import ru.ssp55.superstrategyservice.strategy.app.RestoreStrategyStateUseCase;
 import ru.ssp55.superstrategyservice.strategy.app.StrategyStateStore;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -61,5 +63,20 @@ public class PersistenceConfig {
             Clock systemClock
     ) {
         return new JpaProcessedExecutionResultStore(repository, systemClock);
+    }
+
+    @Bean
+    public RestoreStrategyStateUseCase restoreStrategyStateUseCase(
+            StrategyStateStore strategyStateStore,
+            PositionStore positionStore,
+            RecommendationPersistencePort recommendationPersistencePort,
+            RuntimeActivityCounters runtimeActivityCounters
+    ) {
+        return new RestoreStrategyStateUseCase(
+                strategyStateStore,
+                positionStore,
+                recommendationPersistencePort,
+                runtimeActivityCounters
+        );
     }
 }

@@ -3,7 +3,11 @@ package ru.ssp55.superstrategyservice.health.adapter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.ApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import ru.ssp55.superstrategyservice.health.app.ServiceComponent;
 
 import java.util.Map;
@@ -18,7 +22,12 @@ import static org.assertj.core.api.Assertions.assertThat;
         "app.platform.identity.secret-key=test-key",
         "spring.kafka.listener.auto-startup=false"
 })
+@Testcontainers(disabledWithoutDocker = true)
 class KafkaHealthWiringTest {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
     private ApplicationContext applicationContext;
@@ -29,6 +38,6 @@ class KafkaHealthWiringTest {
 
         assertThat(components.values())
                 .extracting(ServiceComponent::getComponentName)
-                .containsExactly("messageBroker");
+                .containsExactlyInAnyOrder("database", "messageBroker");
     }
 }

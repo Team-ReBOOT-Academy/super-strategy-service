@@ -12,6 +12,8 @@ import ru.ssp55.superstrategyservice.shared.core.RuntimeActivityCounters;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -80,34 +82,48 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
         );
 
         try {
-            publisher.publish(recommendation, identity);
-            counters.recordRecommendationPublished();
-
-            log.atInfo()
-                    .addKeyValue("eventId", recommendation.eventId())
-                    .addKeyValue("recommendationId", recommendation.recommendationId())
-                    .addKeyValue("sourceEventId", recommendation.sourceEventId())
-                    .addKeyValue("correlationId", recommendation.correlationId())
-                    .addKeyValue("runId", recommendation.runId())
-                    .addKeyValue("ticker", recommendation.instrument())
-                    .addKeyValue("sequenceNumber", recommendation.sequenceNumber())
-                    .addKeyValue("signal", recommendation.signal())
-                    .addKeyValue("confidence", recommendation.confidence())
-                    .addKeyValue("suggestedQuantity", recommendation.suggestedQuantity())
-                    .addKeyValue("dataQuality", recommendation.dataQuality())
-                    .addKeyValue("processingTimeMs", recommendation.processingTimeMs())
-                    .log("Published trade recommendation");
+            CompletableFuture<Void> future = publisher.publish(recommendation, identity);
+            if (future == null) {
+                logPublishFailure(recommendation, new IllegalStateException("Publisher returned null future"));
+                return;
+            }
+            future.whenComplete((ignored, ex) -> {
+                if (ex != null) {
+                    Throwable cause = ex instanceof CompletionException && ex.getCause() != null ? ex.getCause() : ex;
+                    logPublishFailure(recommendation, cause);
+                    return;
+                }
+                counters.recordRecommendationPublished();
+                log.atInfo()
+                        .addKeyValue("eventId", recommendation.eventId())
+                        .addKeyValue("recommendationId", recommendation.recommendationId())
+                        .addKeyValue("sourceEventId", recommendation.sourceEventId())
+                        .addKeyValue("correlationId", recommendation.correlationId())
+                        .addKeyValue("runId", recommendation.runId())
+                        .addKeyValue("ticker", recommendation.instrument())
+                        .addKeyValue("sequenceNumber", recommendation.sequenceNumber())
+                        .addKeyValue("signal", recommendation.signal())
+                        .addKeyValue("confidence", recommendation.confidence())
+                        .addKeyValue("suggestedQuantity", recommendation.suggestedQuantity())
+                        .addKeyValue("dataQuality", recommendation.dataQuality())
+                        .addKeyValue("processingTimeMs", recommendation.processingTimeMs())
+                        .log("Published trade recommendation");
+            });
         } catch (Exception e) {
-            log.atWarn()
-                    .addKeyValue("eventId", recommendation.eventId())
-                    .addKeyValue("recommendationId", recommendation.recommendationId())
-                    .addKeyValue("sourceEventId", recommendation.sourceEventId())
-                    .addKeyValue("correlationId", recommendation.correlationId())
-                    .addKeyValue("runId", recommendation.runId())
-                    .addKeyValue("ticker", recommendation.instrument())
-                    .addKeyValue("sequenceNumber", recommendation.sequenceNumber())
-                    .addKeyValue("errorType", e.getClass().getSimpleName())
-                    .log("Failed to publish trade recommendation");
+            logPublishFailure(recommendation, e);
         }
+    }
+
+    private void logPublishFailure(TradeRecommendation recommendation, Throwable error) {
+        log.atWarn()
+                .addKeyValue("eventId", recommendation.eventId())
+                .addKeyValue("recommendationId", recommendation.recommendationId())
+                .addKeyValue("sourceEventId", recommendation.sourceEventId())
+                .addKeyValue("correlationId", recommendation.correlationId())
+                .addKeyValue("runId", recommendation.runId())
+                .addKeyValue("ticker", recommendation.instrument())
+                .addKeyValue("sequenceNumber", recommendation.sequenceNumber())
+                .addKeyValue("errorType", error.getClass().getSimpleName())
+                .log("Failed to publish trade recommendation");
     }
 }

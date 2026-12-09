@@ -7,10 +7,10 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import ru.ssp55.superstrategyservice.health.app.CheckComponentHealthService;
-import ru.ssp55.superstrategyservice.health.core.ServiceComponentStatus;
-import ru.ssp55.superstrategyservice.health.core.ServiceHealth;
-import ru.ssp55.superstrategyservice.health.core.ServiceStatus;
+import ru.ssp55.superstrategyservice.core.health.ServiceComponentStatus;
+import ru.ssp55.superstrategyservice.core.health.ServiceHealth;
+import ru.ssp55.superstrategyservice.core.health.ServiceStatus;
+import ru.ssp55.superstrategyservice.port.in.CheckHealthUseCase;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,11 +23,11 @@ class SuperStrategyServiceApplicationTests {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
-    private CheckComponentHealthService checkComponentHealthService;
+    private CheckHealthUseCase checkHealthUseCase;
 
     @Test
     void contextLoadsAndHealthReportsDatabaseUp() {
-        ServiceHealth health = checkComponentHealthService.checkHealth();
+        ServiceHealth health = checkHealthUseCase.checkHealth();
 
         assertThat(health.status()).isEqualTo(ServiceStatus.UP);
         assertThat(health.service()).isEqualTo("super-strategy-service");

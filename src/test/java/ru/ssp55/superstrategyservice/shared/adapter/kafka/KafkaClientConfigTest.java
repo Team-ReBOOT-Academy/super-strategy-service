@@ -88,7 +88,9 @@ class KafkaClientConfigTest {
 
         Map<String, Object> producer = KafkaClientConfig.buildProducerConfigs(properties);
         assertThat(producer)
-                .containsEntry(ProducerConfig.ACKS_CONFIG, "all");
+                .containsEntry(ProducerConfig.ACKS_CONFIG, "all")
+                .containsEntry(ProducerConfig.LINGER_MS_CONFIG, 10)
+                .containsEntry(ProducerConfig.BATCH_SIZE_CONFIG, 65536);
     }
 
     @Test

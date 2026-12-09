@@ -1,0 +1,30 @@
+package ru.ssp55.superstrategyservice.strategy.adapter;
+
+import ru.ssp55.superstrategyservice.market.core.CandleStreamKey;
+import ru.ssp55.superstrategyservice.strategy.app.StrategyStateStore;
+import ru.ssp55.superstrategyservice.strategy.core.StreamIndicatorState;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Потокобезопасное хранилище окна свечей и состояния индикаторов в памяти.
+ */
+public class InMemoryStrategyStateStore implements StrategyStateStore {
+
+    private final Map<CandleStreamKey, StreamIndicatorState> storage = new ConcurrentHashMap<>();
+
+    @Override
+    public Optional<StreamIndicatorState> findByStreamKey(CandleStreamKey key) {
+        Objects.requireNonNull(key, "key must not be null");
+        return Optional.ofNullable(storage.get(key));
+    }
+
+    @Override
+    public void save(StreamIndicatorState state) {
+        Objects.requireNonNull(state, "state must not be null");
+        storage.put(state.streamKey(), state);
+    }
+}

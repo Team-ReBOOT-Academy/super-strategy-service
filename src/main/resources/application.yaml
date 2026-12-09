@@ -17,6 +17,10 @@ logging:
 app:
   strategy:
     active: ${ACTIVE_STRATEGY_TYPE:EMA_CROSSOVER}
+    ema-fast-period: ${STRATEGY_EMA_FAST_PERIOD:9}
+    ema-slow-period: ${STRATEGY_EMA_SLOW_PERIOD:21}
+    default-lots: ${STRATEGY_DEFAULT_LOTS:1}
+    confidence-scale: ${STRATEGY_CONFIDENCE_SCALE:200.0}
   health:
     database:
       validation-timeout-seconds: ${HEALTH_DB_TIMEOUT_SECONDS:2}

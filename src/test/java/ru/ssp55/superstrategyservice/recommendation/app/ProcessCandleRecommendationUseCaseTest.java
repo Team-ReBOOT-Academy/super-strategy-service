@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,7 +69,10 @@ class ProcessCandleRecommendationUseCaseTest {
                 new HoldTradingStrategy(),
                 identity(),
                 () -> true,
-                (rec, id) -> published.add(rec),
+                (rec, id) -> {
+                    published.add(rec);
+                    return CompletableFuture.completedFuture(null);
+                },
                 counters,
                 FIXED_CLOCK
         );
@@ -103,7 +107,10 @@ class ProcessCandleRecommendationUseCaseTest {
                 new HoldTradingStrategy(),
                 identity(),
                 () -> false,
-                (rec, id) -> published.add(rec),
+                (rec, id) -> {
+                    published.add(rec);
+                    return CompletableFuture.completedFuture(null);
+                },
                 counters,
                 FIXED_CLOCK
         );
@@ -124,6 +131,23 @@ class ProcessCandleRecommendationUseCaseTest {
                 (rec, id) -> {
                     throw new IllegalStateException("kafka unavailable");
                 },
+                counters,
+                FIXED_CLOCK
+        );
+
+        useCase.onCandle(sampleCandle());
+
+        assertThat(counters.snapshot().publishedRecommendations()).isZero();
+    }
+
+    @Test
+    void doesNotIncrementCounterWhenAsyncPublishFails() {
+        var counters = new RuntimeActivityCounters();
+        var useCase = new ProcessCandleRecommendationUseCase(
+                new HoldTradingStrategy(),
+                identity(),
+                () -> true,
+                (rec, id) -> CompletableFuture.failedFuture(new IllegalStateException("broker timeout")),
                 counters,
                 FIXED_CLOCK
         );

@@ -113,6 +113,10 @@ public class KafkaClientConfig {
         configs.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         configs.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         configs.put(ProducerConfig.ACKS_CONFIG, "all");
+        configs.put(ProducerConfig.LINGER_MS_CONFIG, 10);
+        configs.put(ProducerConfig.BATCH_SIZE_CONFIG, 65536);
+        configs.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 15000);
+        configs.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 30000);
         return configs;
     }
 

@@ -10,7 +10,7 @@ import ru.ssp55.superstrategyservice.shared.adapter.kafka.KafkaTopicProperties;
 import ru.ssp55.superstrategyservice.shared.core.EventEnvelope;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Адаптер публикации торговых рекомендаций в топик {@code strategy.recommendation.created}.
@@ -20,7 +20,6 @@ import java.util.concurrent.TimeUnit;
 public class KafkaRecommendationPublisher implements RecommendationEventPublisher {
 
     private static final String EVENT_TYPE = "strategy.recommendation.created";
-    private static final long SEND_TIMEOUT_SECONDS = 5L;
 
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final JsonMapper jsonMapper;
@@ -37,7 +36,7 @@ public class KafkaRecommendationPublisher implements RecommendationEventPublishe
     }
 
     @Override
-    public void publish(TradeRecommendation recommendation, ServiceIdentity identity) {
+    public CompletableFuture<Void> publish(TradeRecommendation recommendation, ServiceIdentity identity) {
         var payload = new RecommendationCreatedPayloadDto(
                 recommendation.recommendationId(),
                 recommendation.sourceEventId(),
@@ -67,14 +66,7 @@ public class KafkaRecommendationPublisher implements RecommendationEventPublishe
         );
 
         String json = jsonMapper.writeValueAsString(envelope);
-        try {
-            kafkaTemplate.send(topics.recommendationCreated(), recommendation.instrument(), json)
-                    .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while sending recommendation", e);
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to publish recommendation to Kafka", e);
-        }
+        return kafkaTemplate.send(topics.recommendationCreated(), recommendation.instrument(), json)
+                .thenAccept(result -> {});
     }
 }

@@ -3,8 +3,6 @@ server:
   shutdown: graceful
 
 spring:
-  config:
-    import: optional:file:.env[.properties]
   application:
     name: ${APP_SERVICE_NAME:super-strategy-service}
     version: ${APP_VERSION:1.0.0}
@@ -35,8 +33,8 @@ app:
       secret-key: ${ACCOUNT_SECRET_KEY:${KAFKA_USERNAME:}}
       description: ${STRATEGY_DESCRIPTION:Сервис торговых стратегий для платформы Trading Replay.}
     registration:
-      initial-delay-ms: ${REGISTRATION_INITIAL_DELAY_MS:1000}
-      retry-delay-ms: ${REGISTRATION_RETRY_DELAY_MS:5000}
+      initial-delay-ms: ${REGISTRATION_INITIAL_DELAY_MS:1500}
+      retry-delay-ms: ${REGISTRATION_RETRY_DELAY_MS:10000}
     heartbeat:
       initial-delay-ms: ${HEARTBEAT_INITIAL_DELAY_MS:5000}
       interval-ms: ${HEARTBEAT_INTERVAL_MS:5000}

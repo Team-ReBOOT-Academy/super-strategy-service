@@ -1,7 +1,9 @@
 package ru.ssp55.superstrategyservice.registration.adapter;
 
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConsumerSeekAware;
 import org.springframework.kafka.support.Acknowledgment;
 import ru.ssp55.superstrategyservice.registration.app.ManageRegistrationUseCase;
 import ru.ssp55.superstrategyservice.registration.core.HeartbeatSnapshot;
@@ -177,5 +179,25 @@ class RegistrationKafkaAdapterTest {
 
         assertThat(useCase.getStatus()).isEqualTo(RegistrationStatus.PENDING);
         verify(ack).acknowledge();
+    }
+
+    @Test
+    void listenerSeeksToEndAndMarksPublisherReadyOnPartitionAssignment() {
+        var session = new RegistrationSession(identity(), "inst-1", Instant.parse("2026-12-09T10:00:00Z"));
+        var publisher = mock(ru.ssp55.superstrategyservice.registration.app.RegistrationEventPublisher.class);
+        var useCase = new ManageRegistrationUseCase(
+                session,
+                publisher,
+                Clock.fixed(Instant.parse("2026-12-09T10:00:01Z"), ZoneOffset.UTC)
+        );
+        var registrationPublisher = mock(KafkaRegistrationPublisher.class);
+        var listener = new RegistrationResultKafkaListener(JSON_MAPPER, useCase, registrationPublisher);
+        var callback = mock(ConsumerSeekAware.ConsumerSeekCallback.class);
+        var partition = new TopicPartition("account.registration.result", 0);
+
+        listener.onPartitionsAssigned(Map.of(partition, 163751L), callback);
+
+        verify(callback).seekToEnd(Map.of(partition, 163751L).keySet());
+        verify(registrationPublisher).markResultListenerReady();
     }
 }

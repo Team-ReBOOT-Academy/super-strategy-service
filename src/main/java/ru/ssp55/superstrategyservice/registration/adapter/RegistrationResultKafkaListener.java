@@ -52,8 +52,8 @@ public class RegistrationResultKafkaListener implements ConsumerSeekAware {
             ConsumerSeekCallback callback
     ) {
         if (assignments != null && !assignments.isEmpty()) {
+            callback.seekToEnd(assignments.keySet());
             registrationPublisher.markResultListenerReady();
-            manageRegistrationUseCase.attemptRegistration();
         }
     }
 

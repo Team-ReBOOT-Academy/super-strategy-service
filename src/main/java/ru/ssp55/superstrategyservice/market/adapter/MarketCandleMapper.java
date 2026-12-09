@@ -24,6 +24,12 @@ public class MarketCandleMapper {
         if (!EventEnvelope.SCHEMA_VERSION_1_0.equals(envelope.schemaVersion())) {
             throw new IllegalArgumentException("Unsupported schemaVersion: " + envelope.schemaVersion());
         }
+        if (envelope.correlationId() == null || envelope.correlationId().isBlank()) {
+            throw new IllegalArgumentException("correlationId must not be blank");
+        }
+        if (envelope.producer() == null || envelope.producer().isBlank()) {
+            throw new IllegalArgumentException("producer must not be blank");
+        }
         CandleClosedPayloadDto payload = envelope.payload();
         if (payload == null) {
             throw new IllegalArgumentException("payload must not be null");

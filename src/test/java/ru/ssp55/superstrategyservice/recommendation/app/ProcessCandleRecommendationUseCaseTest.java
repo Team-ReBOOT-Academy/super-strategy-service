@@ -1,0 +1,135 @@
+package ru.ssp55.superstrategyservice.recommendation.app;
+
+import org.junit.jupiter.api.Test;
+import ru.ssp55.superstrategyservice.market.core.Instrument;
+import ru.ssp55.superstrategyservice.market.core.MarketCandle;
+import ru.ssp55.superstrategyservice.market.core.TradingSessionPhase;
+import ru.ssp55.superstrategyservice.recommendation.core.DataQuality;
+import ru.ssp55.superstrategyservice.recommendation.core.HoldTradingStrategy;
+import ru.ssp55.superstrategyservice.recommendation.core.RecommendationSignal;
+import ru.ssp55.superstrategyservice.recommendation.core.TradeRecommendation;
+import ru.ssp55.superstrategyservice.registration.core.ServiceIdentity;
+import ru.ssp55.superstrategyservice.shared.core.RuntimeActivityCounters;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ProcessCandleRecommendationUseCaseTest {
+
+    private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-12-09T12:00:00Z"), ZoneOffset.UTC);
+
+    private static ServiceIdentity identity() {
+        return new ServiceIdentity(
+                "plotskiy-ra",
+                "Плоцкий Роман",
+                "МПБ-401",
+                "super-strategy-service",
+                "Multi-Strategy Service",
+                "super-strategy-service",
+                "PAIR-KEY-01",
+                "desc"
+        );
+    }
+
+    private static MarketCandle sampleCandle() {
+        return new MarketCandle(
+                "candle-evt-51",
+                Instant.parse("2026-10-14T08:00:00Z"),
+                "run-example-SBER-000051",
+                "1.0",
+                "run-example",
+                new Instrument("SBER", "", "RUB", 10),
+                "1m",
+                51L,
+                Instant.parse("2026-04-01T08:00:00Z"),
+                LocalDate.of(2026, 4, 1),
+                TradingSessionPhase.MAIN_SESSION,
+                new BigDecimal("281.10"),
+                new BigDecimal("281.80"),
+                new BigDecimal("280.90"),
+                new BigDecimal("281.40"),
+                150000L,
+                false
+        );
+    }
+
+    @Test
+    void buildsLinkedHoldRecommendationAndUpdatesCounter() {
+        List<TradeRecommendation> published = new ArrayList<>();
+        var counters = new RuntimeActivityCounters();
+        var useCase = new ProcessCandleRecommendationUseCase(
+                new HoldTradingStrategy(),
+                identity(),
+                () -> true,
+                (rec, id) -> published.add(rec),
+                counters,
+                FIXED_CLOCK
+        );
+
+        useCase.onCandle(sampleCandle());
+
+        assertThat(published).hasSize(1);
+        TradeRecommendation rec = published.getFirst();
+        assertThat(rec.eventId()).isNotBlank();
+        assertThat(rec.recommendationId()).isNotBlank().isNotEqualTo(rec.eventId());
+        assertThat(rec.occurredAt()).isEqualTo(FIXED_CLOCK.instant());
+        assertThat(rec.sourceEventId()).isEqualTo("candle-evt-51");
+        assertThat(rec.correlationId()).isEqualTo("run-example-SBER-000051");
+        assertThat(rec.causationId()).isEqualTo("candle-evt-51");
+        assertThat(rec.runId()).isEqualTo("run-example");
+        assertThat(rec.instrument()).isEqualTo("SBER");
+        assertThat(rec.sequenceNumber()).isEqualTo(51L);
+        assertThat(rec.signal()).isEqualTo(RecommendationSignal.HOLD);
+        assertThat(rec.confidence()).isZero();
+        assertThat(rec.suggestedQuantity()).isZero();
+        assertThat(rec.dataQuality()).isEqualTo(DataQuality.OK);
+        assertThat(rec.reason()).isNotBlank();
+        assertThat(rec.processingTimeMs()).isGreaterThanOrEqualTo(0L);
+        assertThat(counters.snapshot().publishedRecommendations()).isEqualTo(1L);
+    }
+
+    @Test
+    void skipsPublishingWhenServiceIsNotRegistered() {
+        List<TradeRecommendation> published = new ArrayList<>();
+        var counters = new RuntimeActivityCounters();
+        var useCase = new ProcessCandleRecommendationUseCase(
+                new HoldTradingStrategy(),
+                identity(),
+                () -> false,
+                (rec, id) -> published.add(rec),
+                counters,
+                FIXED_CLOCK
+        );
+
+        useCase.onCandle(sampleCandle());
+
+        assertThat(published).isEmpty();
+        assertThat(counters.snapshot().publishedRecommendations()).isZero();
+    }
+
+    @Test
+    void doesNotIncrementCounterOrThrowWhenPublisherFails() {
+        var counters = new RuntimeActivityCounters();
+        var useCase = new ProcessCandleRecommendationUseCase(
+                new HoldTradingStrategy(),
+                identity(),
+                () -> true,
+                (rec, id) -> {
+                    throw new IllegalStateException("kafka unavailable");
+                },
+                counters,
+                FIXED_CLOCK
+        );
+
+        useCase.onCandle(sampleCandle());
+
+        assertThat(counters.snapshot().publishedRecommendations()).isZero();
+    }
+}

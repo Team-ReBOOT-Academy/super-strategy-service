@@ -9,7 +9,7 @@ import ru.ssp55.superstrategyservice.health.core.ServiceStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.kafka.enabled=false")
 class SuperStrategyServiceApplicationTests {
 
     @Autowired

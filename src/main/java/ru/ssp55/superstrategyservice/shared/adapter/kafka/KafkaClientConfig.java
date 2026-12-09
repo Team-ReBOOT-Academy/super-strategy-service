@@ -1,5 +1,6 @@
 package ru.ssp55.superstrategyservice.shared.adapter.kafka;
 
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.CommonClientConfigs;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -29,6 +30,7 @@ import java.util.Map;
  * Конфигурация транспортного слоя Kafka: SASL_SSL / SCRAM-SHA-256,
  * ручное подтверждение оффсетов и устойчивость к временной недоступности брокера.
  */
+@Slf4j
 @Configuration
 @ConditionalOnKafkaEnabled
 @EnableConfigurationProperties({KafkaConnectionProperties.class, KafkaTopicProperties.class})
@@ -38,6 +40,12 @@ public class KafkaClientConfig {
 
     @Bean
     public KafkaAdmin kafkaAdmin(KafkaConnectionProperties properties) {
+        log.info(
+                "Kafka integration enabled: bootstrapServers={}, securityProtocol={}, groupId={}",
+                properties.bootstrapServers(),
+                properties.securityProtocol(),
+                properties.groupId()
+        );
         Map<String, Object> configs = buildCommonConfigs(properties);
         configs.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, ADMIN_REQUEST_TIMEOUT_MS);
         KafkaAdmin admin = new KafkaAdmin(configs);
@@ -75,7 +83,9 @@ public class KafkaClientConfig {
 
     static Map<String, Object> buildCommonConfigs(KafkaConnectionProperties properties) {
         Map<String, Object> configs = new HashMap<>();
-        configs.put(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+        if (StringUtils.hasText(properties.bootstrapServers())) {
+            configs.put(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+        }
 
         String protocol = properties.securityProtocol();
         if (StringUtils.hasText(protocol) && !"PLAINTEXT".equalsIgnoreCase(protocol)) {
@@ -85,7 +95,10 @@ public class KafkaClientConfig {
                 configs.put(SslConfigs.SSL_ENDPOINT_IDENTIFICATION_ALGORITHM_CONFIG, "https");
             }
             if (normalizedProtocol.contains("SASL")) {
-                configs.put(SaslConfigs.SASL_MECHANISM, properties.saslMechanism());
+                String mechanism = StringUtils.hasText(properties.saslMechanism())
+                        ? properties.saslMechanism()
+                        : "SCRAM-SHA-256";
+                configs.put(SaslConfigs.SASL_MECHANISM, mechanism);
                 configs.put(
                         SaslConfigs.SASL_JAAS_CONFIG,
                         buildScramJaasConfig(properties.username(), properties.password())
@@ -105,8 +118,13 @@ public class KafkaClientConfig {
 
     static Map<String, Object> buildConsumerConfigs(KafkaConnectionProperties properties) {
         Map<String, Object> configs = buildCommonConfigs(properties);
-        configs.put(ConsumerConfig.GROUP_ID_CONFIG, properties.groupId());
-        configs.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, properties.autoOffsetReset());
+        if (StringUtils.hasText(properties.groupId())) {
+            configs.put(ConsumerConfig.GROUP_ID_CONFIG, properties.groupId());
+        }
+        String autoOffsetReset = StringUtils.hasText(properties.autoOffsetReset())
+                ? properties.autoOffsetReset()
+                : "earliest";
+        configs.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, autoOffsetReset);
         configs.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         configs.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false);
         configs.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);

@@ -3,6 +3,8 @@ server:
   shutdown: graceful
 
 spring:
+  config:
+    import: optional:file:.env[.properties]
   application:
     name: ${APP_SERVICE_NAME:super-strategy-service}
     version: ${APP_VERSION:1.0.0}

@@ -4,6 +4,7 @@ import ru.ssp55.superstrategyservice.market.core.CandleStreamKey;
 import ru.ssp55.superstrategyservice.strategy.app.StrategyStateStore;
 import ru.ssp55.superstrategyservice.strategy.core.StreamIndicatorState;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,6 +21,11 @@ public class InMemoryStrategyStateStore implements StrategyStateStore {
     public Optional<StreamIndicatorState> findByStreamKey(CandleStreamKey key) {
         Objects.requireNonNull(key, "key must not be null");
         return Optional.ofNullable(storage.get(key));
+    }
+
+    @Override
+    public List<StreamIndicatorState> findAll() {
+        return List.copyOf(storage.values());
     }
 
     @Override

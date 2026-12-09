@@ -21,6 +21,15 @@ public class RuntimeActivityCounters {
         publishedRecommendations.incrementAndGet();
     }
 
+    public void restoreLastSequenceNumber(Long sequenceNumber) {
+        if (sequenceNumber == null) {
+            return;
+        }
+        lastProcessedSequenceNumber.updateAndGet(current ->
+                current == null || sequenceNumber > current ? sequenceNumber : current
+        );
+    }
+
     public Snapshot snapshot() {
         return new Snapshot(
                 processedCandles.get(),

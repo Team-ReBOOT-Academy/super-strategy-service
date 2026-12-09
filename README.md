@@ -1,6 +1,6 @@
 # super-strategy-service
 
-Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас в `master` выполнены Задания 1–4: каркас Spring Boot (`core / app / adapter`), `GET /health` с проверкой `messageBroker`, автозагрузка `.env` в UTF-8, подключение к защищённой Kafka (`SASL_SSL` / `SCRAM-SHA-256`), регистрация, `heartbeat`, приём и валидация `market.candle.closed`, стратегия `EMA Crossover (9/21)` с прогревом `HOLD`, учётом фаз торговой сессии (`MAIN_SESSION`, `FLATTEN` → `CLOSE` без переноса позиций через дату), приёмом результатов исполнения `strategy.recommendation.result` и неблокирующей конвейерной публикацией в `strategy.recommendation.created`.
+Сервис торговой стратегии для учебной платформы *Trading Replay* (`omsu.7bits.it`). В целевом варианте сервис читает закрытые минутные свечи из Kafka, рассчитывает торговые сигналы и публикует рекомендации (`BUY`, `SELL`, `HOLD`), сохраняя состояние в PostgreSQL. Сейчас выполнены все Задания 1–5: каркас Spring Boot (`core / app / adapter`), `GET /health` с проверкой `database` и `messageBroker`, автозагрузка `.env` в UTF-8, подключение к защищённой Kafka (`SASL_SSL` / `SCRAM-SHA-256`), регистрация, `heartbeat`, приём и валидация `market.candle.closed`, стратегия `EMA Crossover (9/21)` с прогревом `HOLD`, учётом фаз торговой сессии (`MAIN_SESSION`, `FLATTEN` → `CLOSE`), приёмом `strategy.recommendation.result`, неблокирующей конвейерной публикацией в Kafka, изолированной PostgreSQL (Docker Compose, порт `5433`), миграциями Flyway, транзакционной идемпотентностью по `sourceEventId` и восстановлением состояния при старте.
 
 - **Автор:** Плоцкий Роман, группа МПБ-401
 - **Доска задач (GitHub Project):** [Team ReBOOT Academy / super-strategy-service](https://github.com/orgs/Team-ReBOOT-Academy/projects/3)
@@ -17,14 +17,14 @@
 | [docs/local-dev-guide.md](docs/local-dev-guide.md) | Шпаргалка по локальному запуску, Git-потоку, Docker, Docker Compose и PostgreSQL |
 | [docs/platform/](docs/platform/) | Исходная документация преподавательской платформы *Trading Replay* |
 
-## Предварительно выбранная стратегия
+## Выбранная стратегия
 
-В архитектуру заложен единый интерфейс `Strategy`, позволяющий переключать алгоритмы через конфигурацию. В качестве основной стратегии выбрано пересечение скользящих средних **EMA(9) / EMA(21)** с режимом прогрева `HOLD` и обязательным внутридневным закрытием позиций в фазе `FLATTEN` (при сбоях данных сервис также безопасно отвечает `HOLD`). В дальнейшем через тот же интерфейс планируется добавить пробой полос Боллинджера (`20`, `2σ`). Подробнее — в [спецификации стратегии](docs/strategy.md).
+В архитектуру заложен единый интерфейс `TradingStrategy`, позволяющий переключать алгоритмы через конфигурацию (`ACTIVE_STRATEGY_TYPE`). В качестве основной стратегии выбрано пересечение скользящих средних **EMA(9) / EMA(21)** с режимом прогрева `HOLD` и обязательным внутридневным закрытием позиций в фазе `FLATTEN` (при сбоях данных сервис также безопасно отвечает `HOLD`). В дальнейшем через тот же интерфейс планируется добавить пробой полос Боллинджера (`20`, `2σ`). Подробнее — в [спецификации стратегии](docs/strategy.md).
 
 ## Требования к окружению
 
 - **Локально:** JDK 27 (Gradle устанавливать не нужно — используется `./gradlew`).
-- **В контейнере:** Docker (и Docker Compose для изолированной PostgreSQL на этапе 5).
+- **В контейнере:** Docker и Docker Compose (для изолированной PostgreSQL на порту `5433` и сборки контейнера приложения).
 
 Переменные окружения с несекретными значениями по умолчанию вынесены в [`.env.example`](.env.example). Секреты в репозитории не хранятся (`.env` добавлен в `.gitignore`).
 
@@ -73,16 +73,26 @@ docker stop super-strategy-service
 curl -i http://localhost:8080/health
 ```
 
-Пример ответа (`HTTP 200`, `Content-Type: application/json`) при подключённой Kafka (без настроенной Kafka объект `components` пуст `{}`; компонент `database` добавится на Задании 5):
+Пример ответа (`HTTP 200`, `Content-Type: application/json`) при подключённых PostgreSQL и Kafka (без настроенной Kafka компонент `messageBroker` не выводится):
 ```json
 {
   "status": "UP",
   "service": "super-strategy-service",
   "version": "1.0.0",
   "components": {
+    "database": {
+      "status": "UP"
+    },
     "messageBroker": {
       "status": "UP"
     }
   }
 }
+```
+
+### Быстрый запуск PostgreSQL для работы (порт `5433`)
+
+```bash
+docker compose up -d
+./gradlew bootRun
 ```

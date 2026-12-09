@@ -3,6 +3,7 @@ package ru.ssp55.superstrategyservice.strategy.adapter;
 import ru.ssp55.superstrategyservice.strategy.app.PositionStore;
 import ru.ssp55.superstrategyservice.strategy.core.PositionSnapshot;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +22,11 @@ public class InMemoryPositionStore implements PositionStore {
             return Optional.empty();
         }
         return Optional.ofNullable(storage.get(instrument.trim()));
+    }
+
+    @Override
+    public List<PositionSnapshot> findAll() {
+        return List.copyOf(storage.values());
     }
 
     @Override

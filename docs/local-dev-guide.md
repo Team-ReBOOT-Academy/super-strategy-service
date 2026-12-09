@@ -86,7 +86,7 @@ docker run --rm --env-file .env -p 8080:8080 --name super-strategy-service super
 docker stop super-strategy-service
 ```
 
-### Основные команды Docker Compose (появятся на Задании 5)
+### Основные команды Docker Compose (изолированная PostgreSQL и стек)
 
 ```bash
 # Поднять PostgreSQL в фоне (-d = detached)
@@ -111,7 +111,7 @@ docker compose down -v
 
 ## 4. Работа с PostgreSQL через консоль (без страха)
 
-Когда на Задании 5 в `docker-compose.yml` будет запущен контейнер `postgres`, вам даже не нужно подключаться к системной БД — заходите прямо внутрь контейнера командой:
+После запуска контейнера `postgres` из `docker-compose.yml` вам даже не нужно подключаться к системной БД — заходите прямо внутрь контейнера командой:
 
 ```bash
 docker compose exec postgres psql -U strategy -d super_strategy
@@ -126,3 +126,28 @@ docker compose exec postgres psql -U strategy -d super_strategy
 | `SELECT * FROM flyway_schema_history;` | Проверить, какие миграции Flyway уже применились |
 | `SELECT count(*) FROM ...;` | Посчитать количество записей в таблице (в конце обязательно `;`) |
 | `\q` | Выйти из `psql` обратно в обычный терминал |
+
+---
+
+## 5. Проверка сохранения и восстановления после перезапуска (Задание 5)
+
+1. Поднимите изолированную учебную PostgreSQL на порту `5433`:
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+2. Запустите сервис — Flyway автоматически создаст все таблицы из `V1__init_schema.sql`:
+   ```bash
+   ./gradlew bootRun
+   ```
+3. Проверьте `GET /health` — в ответе должны быть `"database": {"status": "UP"}` и `"messageBroker": {"status": "UP"}`.
+4. Во время активного прогона проверьте содержимое таблиц в `psql`:
+   ```sql
+   SELECT count(*), max(sequence_number) FROM market_candles;
+   SELECT signal, count(*), bool_and(published_to_broker) FROM trade_recommendations GROUP BY signal;
+   SELECT run_id, ticker, trading_date, last_sequence_number, fast_ema, slow_ema FROM strategy_stream_states;
+   SELECT instrument, position_quantity, last_sequence_number FROM portfolio_positions;
+   ```
+5. Остановите сервис (`Ctrl+C`) и запустите повторно `./gradlew bootRun`:
+   - в логах при старте появится строка `"Restored strategy state from persistence"` с восстановленным числом потоков, позиций и `lastProcessedSequenceNumber`;
+   - при повторной доставке уже обработанной свечи с тем же `sourceEventId` сервис запишет `"Skipped duplicate market candle event"` и не создаст повторную рекомендацию в `trade_recommendations`.

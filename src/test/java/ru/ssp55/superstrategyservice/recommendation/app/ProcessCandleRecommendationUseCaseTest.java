@@ -4,11 +4,13 @@ import org.junit.jupiter.api.Test;
 import ru.ssp55.superstrategyservice.market.core.Instrument;
 import ru.ssp55.superstrategyservice.market.core.MarketCandle;
 import ru.ssp55.superstrategyservice.market.core.TradingSessionPhase;
+import ru.ssp55.superstrategyservice.recommendation.adapter.InMemoryRecommendationPersistencePort;
 import ru.ssp55.superstrategyservice.recommendation.core.DataQuality;
 import ru.ssp55.superstrategyservice.recommendation.core.HoldTradingStrategy;
 import ru.ssp55.superstrategyservice.recommendation.core.RecommendationSignal;
 import ru.ssp55.superstrategyservice.recommendation.core.TradeRecommendation;
 import ru.ssp55.superstrategyservice.registration.core.ServiceIdentity;
+import ru.ssp55.superstrategyservice.shared.app.TransactionRunner;
 import ru.ssp55.superstrategyservice.shared.core.RuntimeActivityCounters;
 
 import java.math.BigDecimal;
@@ -19,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -155,5 +158,44 @@ class ProcessCandleRecommendationUseCaseTest {
         useCase.onCandle(sampleCandle());
 
         assertThat(counters.snapshot().publishedRecommendations()).isZero();
+    }
+
+    @Test
+    void savesCandleAndRecommendationBeforePublishingAndSkipsDuplicateSourceEventId() {
+        var persistence = new InMemoryRecommendationPersistencePort();
+        var counters = new RuntimeActivityCounters();
+        var strategyEvaluations = new AtomicInteger();
+        List<TradeRecommendation> published = new ArrayList<>();
+
+        var useCase = new ProcessCandleRecommendationUseCase(
+                candle -> {
+                    strategyEvaluations.incrementAndGet();
+                    assertThat(persistence.existsBySourceEventId(candle.eventId())).isTrue();
+                    return new HoldTradingStrategy().evaluate(candle);
+                },
+                identity(),
+                () -> true,
+                (rec, id) -> {
+                    assertThat(persistence.existsBySourceEventId(rec.sourceEventId())).isTrue();
+                    assertThat(persistence.loadRecoveryStats().recommendationsCount()).isEqualTo(1L);
+                    assertThat(persistence.isPublished(rec.recommendationId())).isFalse();
+                    published.add(rec);
+                    return CompletableFuture.completedFuture(null);
+                },
+                persistence,
+                TransactionRunner.direct(),
+                counters,
+                FIXED_CLOCK
+        );
+
+        useCase.onCandle(sampleCandle());
+        useCase.onCandle(sampleCandle());
+
+        assertThat(strategyEvaluations.get()).isEqualTo(1);
+        assertThat(published).hasSize(1);
+        assertThat(persistence.loadRecoveryStats().candlesCount()).isEqualTo(1L);
+        assertThat(persistence.loadRecoveryStats().recommendationsCount()).isEqualTo(1L);
+        assertThat(persistence.isPublished(published.getFirst().recommendationId())).isTrue();
+        assertThat(counters.snapshot().publishedRecommendations()).isEqualTo(1L);
     }
 }

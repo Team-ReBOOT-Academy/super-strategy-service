@@ -2,7 +2,6 @@ package ru.ssp55.superstrategyservice.health.adapter;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.stereotype.Component;
 import ru.ssp55.superstrategyservice.health.app.ServiceComponent;
 import ru.ssp55.superstrategyservice.health.core.ServiceComponentHealth;
@@ -16,7 +15,6 @@ import java.sql.SQLException;
  */
 @Slf4j
 @Component
-@ConditionalOnBean(DataSource.class)
 public class DatabaseHealthComponent implements ServiceComponent {
 
     private final DataSource dataSource;

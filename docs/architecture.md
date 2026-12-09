@@ -42,86 +42,93 @@ flowchart LR
 
 ## 2. Крупноузловая компонентная схема (Component Diagram)
 
-Сервис проектируется по принципам **DDD**, **Clean Architecture** (слои **`adapter` → `app` → `core`**) и **SOLID**:
-- Ограниченные контексты (Bounded Contexts): `health`, `registration`, `market`, `recommendation`, `strategy`, `persistence`, `shared`.
-- Ядро (`core`) не зависит от Spring, Kafka, Jackson и PostgreSQL.
-- Слой сценариев (`app`) работает с внешним миром и хранилищем **только через узкие интерфейсы портов (`Storage Ports` и порты брокера)**. В приложении порты хранения реализованы адаптерами **PostgreSQL + Flyway + Spring Data JPA** (контекст `persistence`), а для быстрых автономных модульных тестов доступны лёгкие `InMemory`-реализации без изменения бизнес-логики.
+Сервис спроектирован по принципам **DDD**, **гексагональной (ядерной) архитектуры** (`core` ← `port` ← `application` ← `adapter` ← `config`) и **SOLID**:
+- **Слой `core`** (`trading`, `registration`, `health`, `shared`) содержит чистые доменные модели, объекты-значения и доменные политики (`EmaCrossoverEngine`, `SessionPhase`, `AlternatingTestTradingStrategy`, `RegistrationStateMachine`) и **не имеет ни одного импорта** из Spring, Kafka, Jackson, JPA и внешних слоёв.
+- **Слой `port`** (`port/in`, `port/out`) содержит только интерфейсы сценариев (`*UseCase`) и внешних контрактов (хранение, брокер, транзакции, проверка здоровья) и зависит исключительно от `core`.
+- **Слой `application`** (`trading`, `registration`, `health`) реализует входящие порты (`port/in`), оркестрирует `core` и обращается к внешнему миру только через `port/out`, также не содержа фреймворковых и адаптерных импортов.
+- **Слой `adapter`** разделён на входящие драйвящие адаптеры (`adapter/in/{web,kafka,lifecycle}`), исходящие адаптеры (`adapter/out/{kafka,persistence/{entity,repository}}`) и общий транспорт Kafka (`adapter/common/kafka` с `EventEnvelope`, `RegistrationListenerReadiness`, свойствами и условиями подключения). Входящие адаптеры `adapter/in` не зависят напрямую от `adapter/out`. Порты хранения в продакшене реализованы через **PostgreSQL + Flyway + Spring Data JPA**, а тестовые `InMemory`-заглушки вынесены строго в `src/test/java/.../support/`.
+- **Слой `config`** выступает единственным **Composition Root** (`SharedRuntimeConfig`, `HealthConfig`, `RegistrationConfig`, `TradingConfig`, `TradingKafkaConfig`, `PersistenceConfig`, `KafkaClientConfig`, `DotEnvEnvironmentPostProcessor`, `PlatformIdentityProperties`, `StrategyProperties`), где Spring собирает бины поверх портов и слоёв.
+- Инварианты слоёв и изоляция от фреймворков автоматически проверяются на каждом запуске тестов и в CI тестом `HexagonalArchitectureTest` (`src/test/java/ru/ssp55/superstrategyservice/architecture/HexagonalArchitectureTest.java`).
 
 ```mermaid
 flowchart TB
     subgraph External["Внешние системы и инфраструктура"]
         Kafka["Брокер Kafka (omsu.7bits.it:9094)"]
         PG["PostgreSQL в Docker Compose (порт 5433, миграции Flyway)"]
-        Client["Клиент диагностики (разработчик / преподаватель)"]
+        Client["Клиент диагностики и управления (HTTP)"]
     end
 
     subgraph Service["super-strategy-service (Spring Boot, Java 27)"]
-        subgraph Adapter["Слой adapter (HTTP, Kafka, адаптеры хранения)"]
-            HealthCtrl["HealthController & HealthChecks (GET /health)"]
-            KafkaReg["KafkaRegistration & Heartbeat Adapter"]
-            KafkaMarket["KafkaMarket & Recommendation Adapter"]
-            InMemAdapter["InMemory Adapters (для unit-тестов)"]
-            PgAdapter["PostgreSQL + Flyway + JPA Adapter"]
+        subgraph Config["Слой config (Composition Root)"]
+            Wiring["Spring @Configuration и @ConfigurationProperties"]
         end
 
-        subgraph App["Слой app (сценарии и порты хранения)"]
-            HealthSvc["CheckComponentHealthService"]
-            RegSvc["ManageRegistration & Heartbeat UseCases"]
-            CandleSvc["ReceiveMarketCandle & ProcessRecommendation"]
-            RecoverySvc["RestoreStrategyStateUseCase"]
-            StoragePorts["Storage Ports (StrategyStateStore, PositionStore, RecommendationPersistencePort, TransactionRunner)"]
+        subgraph AdapterIn["Слой adapter/in (входящие адаптеры)"]
+            WebIn["Web (HealthController GET /health, StrategyController GET/PUT /api/strategy)"]
+            KafkaIn["Kafka Consumers (CandleKafkaListener, RegistrationResult, RecommendationResult)"]
+            LifecycleIn["Lifecycle (RegistrationAndHeartbeatScheduler, StateRecoveryStartupRunner)"]
         end
 
-        subgraph Core["Слой core (чистая доменная логика)"]
-            Domain["Доменные модели (Candle, Recommendation, Position)"]
-            StrategyEngine["Strategy Engine (EMA 9/21 + прогрев HOLD)"]
-            SessionPolicy["SessionPhase Policy (торговые даты и FLATTEN)"]
+        subgraph PortIn["Слой port/in (входящие порты)"]
+            InPorts["UseCase интерфейсы (CheckHealth, ManageActiveStrategy, ManageRegistration, SendHeartbeat, Receive/ProcessMarketCandle, HandleExecutionResult, RestoreStrategyState)"]
+        end
+
+        subgraph Application["Слой application (сценарии использования)"]
+            HealthApp["CheckComponentHealthService"]
+            RegApp["ManageRegistrationService и SendHeartbeatService"]
+            TradingApp["ReceiveMarketCandleService, ProcessCandleRecommendationService, HandleExecutionResultService, RestoreStrategyStateService, SwitchableTradingStrategy, EmaCrossoverTradingStrategy"]
+        end
+
+        subgraph Core["Слой core (чистое доменное ядро)"]
+            DomainCore["Доменные модели и политики (trading, registration, health, shared)"]
+        end
+
+        subgraph PortOut["Слой port/out (исходящие порты)"]
+            OutPorts["Порты (HealthIndicatorPort, PublishEligibilityPort, *EventPublisher, StrategyStateStore, PositionStore, RecommendationPersistencePort, ProcessedExecutionResultStore, TransactionRunner)"]
+        end
+
+        subgraph AdapterOut["Слой adapter/out + adapter/common/kafka"]
+            KafkaCommon["adapter/common/kafka (EventEnvelope, RegistrationListenerReadiness, Kafka properties)"]
+            KafkaOut["Kafka Producers & Health (KafkaRegistrationPublisher, KafkaHeartbeatPublisher, KafkaRecommendationPublisher, KafkaHealthComponent)"]
+            PgOut["PostgreSQL + Flyway + JPA (entity, repository, Jpa*Store, SpringTransactionRunner, DatabaseHealthComponent)"]
         end
     end
 
-    Client -->|"GET /health"| HealthCtrl
-    HealthCtrl --> HealthSvc
-    HealthCtrl -.->|"Проверка соединения (когда подключена БД)"| PgAdapter
-    HealthCtrl -.->|"Проверка метаданных (когда подключена Kafka)"| KafkaMarket
+    Client -->|"GET /health, GET/PUT /api/strategy"| WebIn
+    Kafka -->|"account.registration.result, market.candle.*, strategy.recommendation.result"| KafkaIn
 
-    Kafka -->|"account.registration.result"| KafkaReg
-    KafkaReg -->|"account.registration.request, heartbeat"| Kafka
-    KafkaReg --> RegSvc
+    WebIn --> InPorts
+    KafkaIn --> InPorts
+    LifecycleIn --> InPorts
+    KafkaIn --> KafkaCommon
 
-    Kafka -->|"CANDLE_TOPIC, strategy.recommendation.result"| KafkaMarket
-    KafkaMarket -->|"strategy.recommendation.created"| Kafka
-    KafkaMarket --> CandleSvc
+    InPorts -.->|"Реализуются"| Application
+    Application --> Core
+    Application --> OutPorts
 
-    CandleSvc --> Domain
-    CandleSvc --> StrategyEngine
-    CandleSvc --> SessionPolicy
-    CandleSvc --> StoragePorts
+    KafkaOut -.->|"Реализует"| OutPorts
+    PgOut -.->|"Реализует"| OutPorts
+    KafkaOut --> KafkaCommon
+    KafkaOut -->|"account.registration.request, account.service.heartbeat, strategy.recommendation.created"| Kafka
+    PgOut -->|"SQL / JDBC"| PG
 
-    RecoverySvc --> StoragePorts
-    RecoverySvc --> StrategyEngine
-
-    InMemAdapter -.->|"Реализует"| StoragePorts
-    PgAdapter -.->|"Реализует"| StoragePorts
-    PgAdapter -->|"SQL / JDBC"| PG
+    Wiring -.->|"Связывает бины всех слоёв"| AdapterIn
+    Wiring -.->|"Связывает бины всех слоёв"| Application
+    Wiring -.->|"Связывает бины всех слоёв"| AdapterOut
 ```
 
 ### Ответственность компонентов
 
 | Слой | Компонент | Зона ответственности |
 | --- | --- | --- |
-| `adapter` | `HealthController & HealthChecks` | Отдаёт `GET /health` в едином JSON-формате; проверяет подключённые компоненты (БД, Kafka) без утечки секретов |
-| `adapter` | `KafkaRegistration & Heartbeat Adapter` | Отправляет `account.registration.request`, слушает `account.registration.result`, публикует `account.service.heartbeat` раз в ~5 секунд |
-| `adapter` | `KafkaMarket & Recommendation Adapter` | Читает `CANDLE_TOPIC` и `strategy.recommendation.result`, валидирует общую обёртку, публикует `strategy.recommendation.created`, вручную подтверждает оффсеты |
-| `adapter` | `InMemory Adapters` | Лёгкая реализация портов хранения в памяти для изолированных модульных тестов |
-| `adapter` | `PostgreSQL + Flyway + JPA Adapter` | Единственная реляционная БД проекта (`persistence/adapter`): миграции Flyway `V1`, уникальность `sourceEventId`, транзакционное сохранение свечей, рекомендаций, позиций и состояния |
-| `app` | `CheckComponentHealthService` | Агрегирует статусы зарегистрированных компонентов (`UP`, `DOWN`, `UNKNOWN`) в общий статус сервиса (`UP` или `DEGRADED`) |
-| `app` | `ManageRegistrationUseCase` & `SendHeartbeatUseCase` | Управляют жизненным циклом регистрации (`REGISTERED` / `REJECTED`), отправкой `heartbeat` и блокировкой рекомендаций при отказе |
-| `app` | `ReceiveMarketCandleUseCase` & `ProcessCandleRecommendationUseCase` | Оркестрируют приём свечи, транзакционную проверку `sourceEventId`, расчёт стратегии и публикацию `strategy.recommendation.created` |
-| `app` | `RestoreStrategyStateUseCase` | Восстанавливает окно последних свечей, состояние индикаторов/позиций и последний `sequenceNumber` из БД при запуске |
-| `app` | `Storage Ports` | Интерфейсы `StrategyStateStore`, `PositionStore`, `RecommendationPersistencePort`, `ProcessedExecutionResultStore`, `TransactionRunner`; изолируют `app` и `core` от конкретной СУБД |
-| `core` | `Domain Models` | Неизменяемые модели свечи, инструмента, рекомендации, состояния регистрации и позиции с ценами в `BigDecimal` |
-| `core` | `Strategy Engine (EMA 9/21)` | Хранение окна по `runId + instrument`, режим прогрева `HOLD`, расчёт `EMA(9)/EMA(21)`, `confidence` и `reason` |
-| `core` | `SessionPhase Policy` | Учёт `tradingDate` и `sessionPhase`: запрет открытий в `FLATTEN` / `OUTSIDE_MAIN_SESSION` и явное закрытие позиции (`CLOSE`) |
+| `adapter/in` | `web`, `kafka`, `lifecycle` | Приём HTTP (`HealthController`, `StrategyController`), чтение топиков Kafka (`*KafkaListener`, `MarketCandleMapper`), планировщик регистрации/heartbeat и стартовое восстановление состояния (`StateRecoveryStartupRunner`); ручное подтверждение оффсетов |
+| `adapter/common` | `adapter/common/kafka` | Общая транспортная обёртка `EventEnvelope`, синхронизатор готовности `RegistrationListenerReadiness`, условное включение Kafka и типизированные настройки топиков/подключения |
+| `adapter/out` | `Kafka*Publisher`, `KafkaHealthComponent`, `persistence` | Публикация событий в Kafka (`KafkaRegistrationPublisher`, `KafkaHeartbeatPublisher`, `KafkaRecommendationPublisher`), `entity`/`repository`/`Jpa*Store`/`SpringTransactionRunner` на PostgreSQL + Flyway, а также `DatabaseHealthComponent` |
+| `port/in` | `*UseCase` интерфейсы | Контракты всех пользовательских, событийных и lifecycle-сценариев (`CheckHealthUseCase`, `ManageActiveStrategyUseCase`, `ManageRegistrationUseCase`, `SendHeartbeatUseCase`, `ReceiveMarketCandleUseCase`, `ProcessMarketCandleUseCase`, `HandleExecutionResultUseCase`, `RestoreStrategyStateUseCase`) |
+| `port/out` | Порты хранения, брокера и диагностики | Узкие интерфейсы `StrategyStateStore`, `PositionStore`, `RecommendationPersistencePort`, `ProcessedExecutionResultStore`, `TransactionRunner`, `*EventPublisher`, `PublishEligibilityPort`, `HealthIndicatorPort` |
+| `application` | `*Service`, `SwitchableTradingStrategy`, `EmaCrossoverTradingStrategy` | Оркестрация сценариев без зависимостей от Spring/Kafka/JPA/Jackson; переключение активной стратегии в runtime и координация расчёта, сохранения и публикации |
+| `core` | `trading`, `registration`, `health`, `shared` | Чистые доменные модели с ценами в `BigDecimal`, `EmaCrossoverEngine` (EMA 9/21 и прогрев), `AlternatingTestTradingStrategy`, политика `SessionPhase` (`FLATTEN` → `CLOSE`), `RegistrationStateMachine`, `RuntimeActivityCounters` |
+| `config` | Composition Root (`*Config`, `*Properties`, `DotEnvEnvironmentPostProcessor`) | Чтение `.env` и `application.yaml`, конфигурирование бинов Spring и связывание реализаций портов без бизнес-логики |
 
 ---
 

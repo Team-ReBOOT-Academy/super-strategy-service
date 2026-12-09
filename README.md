@@ -12,7 +12,7 @@
 | --- | --- |
 | [docs/project-description.md](docs/project-description.md) | Проектное описание: цели, границы, внешние системы, компоненты, роли, инструменты |
 | [docs/architecture.md](docs/architecture.md) | Контекстная и крупноузловая компонентная схемы (Mermaid), основные потоки данных |
-| [docs/use-cases-and-requirements.md](docs/use-cases-and-requirements.md) | Единая диаграмма последовательностей с альтернативами, сценарии (`UC-1`..`UC-5`), требования (`FR`/`NFR`), риски |
+| [docs/use-cases-and-requirements.md](docs/use-cases-and-requirements.md) | Единая диаграмма последовательностей с альтернативами, единый сценарий использования (`UC-1` с альтернативами `А1`–`А10`), требования (`FR`/`NFR`), риски |
 | [docs/strategy.md](docs/strategy.md) | Спецификация стратегии **EMA Crossover (9/21)**, прогрев, фазы сессии и закрытие дня |
 | [docs/local-dev-guide.md](docs/local-dev-guide.md) | Шпаргалка по локальному запуску, Git-потоку, Docker, Docker Compose и PostgreSQL |
 | [docs/platform/](docs/platform/) | Исходная документация преподавательской платформы *Trading Replay* |

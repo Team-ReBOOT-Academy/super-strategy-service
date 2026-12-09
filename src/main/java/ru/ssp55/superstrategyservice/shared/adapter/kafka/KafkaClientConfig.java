@@ -1,0 +1,127 @@
+package ru.ssp55.superstrategyservice.shared.adapter.kafka;
+
+import org.apache.kafka.clients.CommonClientConfigs;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.config.SaslConfigs;
+import org.apache.kafka.common.config.SslConfigs;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.util.StringUtils;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Конфигурация транспортного слоя Kafka: SASL_SSL / SCRAM-SHA-256,
+ * ручное подтверждение оффсетов и устойчивость к временной недоступности брокера.
+ */
+@Configuration
+@ConditionalOnKafkaEnabled
+@EnableConfigurationProperties({KafkaConnectionProperties.class, KafkaTopicProperties.class})
+public class KafkaClientConfig {
+
+    private static final int ADMIN_REQUEST_TIMEOUT_MS = 3000;
+
+    @Bean
+    public KafkaAdmin kafkaAdmin(KafkaConnectionProperties properties) {
+        Map<String, Object> configs = buildCommonConfigs(properties);
+        configs.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, ADMIN_REQUEST_TIMEOUT_MS);
+        KafkaAdmin admin = new KafkaAdmin(configs);
+        admin.setAutoCreate(false);
+        admin.setFatalIfBrokerNotAvailable(false);
+        return admin;
+    }
+
+    @Bean
+    public ProducerFactory<String, String> producerFactory(KafkaConnectionProperties properties) {
+        return new DefaultKafkaProducerFactory<>(buildProducerConfigs(properties));
+    }
+
+    @Bean
+    public KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
+        return new KafkaTemplate<>(producerFactory);
+    }
+
+    @Bean
+    public ConsumerFactory<String, String> consumerFactory(KafkaConnectionProperties properties) {
+        return new DefaultKafkaConsumerFactory<>(buildConsumerConfigs(properties));
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory
+    ) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+        factory.getContainerProperties().setMissingTopicsFatal(false);
+        return factory;
+    }
+
+    static Map<String, Object> buildCommonConfigs(KafkaConnectionProperties properties) {
+        Map<String, Object> configs = new HashMap<>();
+        configs.put(CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+
+        String protocol = properties.securityProtocol();
+        if (StringUtils.hasText(protocol) && !"PLAINTEXT".equalsIgnoreCase(protocol)) {
+            String normalizedProtocol = protocol.toUpperCase(Locale.ROOT);
+            configs.put(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, normalizedProtocol);
+            if (normalizedProtocol.contains("SSL")) {
+                configs.put(SslConfigs.SSL_ENDPOINT_IDENTIFICATION_ALGORITHM_CONFIG, "https");
+            }
+            if (normalizedProtocol.contains("SASL")) {
+                configs.put(SaslConfigs.SASL_MECHANISM, properties.saslMechanism());
+                configs.put(
+                        SaslConfigs.SASL_JAAS_CONFIG,
+                        buildScramJaasConfig(properties.username(), properties.password())
+                );
+            }
+        }
+        return configs;
+    }
+
+    static Map<String, Object> buildProducerConfigs(KafkaConnectionProperties properties) {
+        Map<String, Object> configs = buildCommonConfigs(properties);
+        configs.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        configs.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        configs.put(ProducerConfig.ACKS_CONFIG, "all");
+        return configs;
+    }
+
+    static Map<String, Object> buildConsumerConfigs(KafkaConnectionProperties properties) {
+        Map<String, Object> configs = buildCommonConfigs(properties);
+        configs.put(ConsumerConfig.GROUP_ID_CONFIG, properties.groupId());
+        configs.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, properties.autoOffsetReset());
+        configs.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        configs.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false);
+        configs.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        configs.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        return configs;
+    }
+
+    private static String buildScramJaasConfig(String username, String password) {
+        return "org.apache.kafka.common.security.scram.ScramLoginModule required "
+                + "username=" + quoteJaasValue(username)
+                + " password=" + quoteJaasValue(password) + ";";
+    }
+
+    private static String quoteJaasValue(String value) {
+        String safe = value == null ? "" : value;
+        return "\"" + safe.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+}

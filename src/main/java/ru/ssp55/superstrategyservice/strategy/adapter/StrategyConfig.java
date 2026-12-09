@@ -1,7 +1,6 @@
 package ru.ssp55.superstrategyservice.strategy.adapter;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,33 +8,23 @@ import ru.ssp55.superstrategyservice.recommendation.core.HoldTradingStrategy;
 import ru.ssp55.superstrategyservice.recommendation.core.TradingStrategy;
 import ru.ssp55.superstrategyservice.registration.core.ServiceIdentity;
 import ru.ssp55.superstrategyservice.shared.adapter.kafka.ConditionalOnKafkaEnabled;
+import ru.ssp55.superstrategyservice.shared.app.TransactionRunner;
 import ru.ssp55.superstrategyservice.strategy.app.EmaCrossoverTradingStrategy;
 import ru.ssp55.superstrategyservice.strategy.app.PositionStore;
+import ru.ssp55.superstrategyservice.strategy.app.ProcessedExecutionResultStore;
 import ru.ssp55.superstrategyservice.strategy.app.StrategyStateStore;
 import ru.ssp55.superstrategyservice.strategy.app.UpdatePositionFromResultUseCase;
 import ru.ssp55.superstrategyservice.strategy.core.EmaCrossoverEngine;
 import ru.ssp55.superstrategyservice.strategy.core.EmaStrategyParameters;
 
 /**
- * Сборка Spring-бинов торговой стратегии и сменяемых хранилищ состояния.
+ * Сборка Spring-бинов торговой стратегии. Хранилища состояния поставляются модулем persistence.
  */
 @Slf4j
 @Configuration
 @ConditionalOnKafkaEnabled
 @EnableConfigurationProperties(StrategyProperties.class)
 public class StrategyConfig {
-
-    @Bean
-    @ConditionalOnMissingBean(StrategyStateStore.class)
-    public StrategyStateStore inMemoryStrategyStateStore() {
-        return new InMemoryStrategyStateStore();
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(PositionStore.class)
-    public PositionStore inMemoryPositionStore() {
-        return new InMemoryPositionStore();
-    }
 
     @Bean
     public EmaStrategyParameters emaStrategyParameters(StrategyProperties properties) {
@@ -76,8 +65,15 @@ public class StrategyConfig {
     @Bean
     public UpdatePositionFromResultUseCase updatePositionFromResultUseCase(
             ServiceIdentity serviceIdentity,
-            PositionStore positionStore
+            PositionStore positionStore,
+            ProcessedExecutionResultStore processedStore,
+            TransactionRunner transactionRunner
     ) {
-        return new UpdatePositionFromResultUseCase(serviceIdentity, positionStore);
+        return new UpdatePositionFromResultUseCase(
+                serviceIdentity,
+                positionStore,
+                processedStore,
+                transactionRunner
+        );
     }
 }

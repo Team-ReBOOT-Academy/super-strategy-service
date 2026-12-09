@@ -27,16 +27,6 @@ import java.util.UUID;
 public class RegistrationConfig {
 
     @Bean
-    public Clock systemClock() {
-        return Clock.systemUTC();
-    }
-
-    @Bean
-    public RuntimeActivityCounters runtimeActivityCounters() {
-        return new RuntimeActivityCounters();
-    }
-
-    @Bean
     public ServiceIdentity serviceIdentity(PlatformIdentityProperties properties) {
         return new ServiceIdentity(
                 properties.accountId(),

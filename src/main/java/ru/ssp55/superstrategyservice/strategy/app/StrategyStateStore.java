@@ -3,6 +3,7 @@ package ru.ssp55.superstrategyservice.strategy.app;
 import ru.ssp55.superstrategyservice.market.core.CandleStreamKey;
 import ru.ssp55.superstrategyservice.strategy.core.StreamIndicatorState;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -12,6 +13,8 @@ import java.util.Optional;
 public interface StrategyStateStore {
 
     Optional<StreamIndicatorState> findByStreamKey(CandleStreamKey key);
+
+    List<StreamIndicatorState> findAll();
 
     void save(StreamIndicatorState state);
 }

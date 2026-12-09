@@ -3,10 +3,12 @@ package ru.ssp55.superstrategyservice.recommendation.app;
 import lombok.extern.slf4j.Slf4j;
 import ru.ssp55.superstrategyservice.market.app.MarketCandleHandler;
 import ru.ssp55.superstrategyservice.market.core.MarketCandle;
+import ru.ssp55.superstrategyservice.recommendation.adapter.InMemoryRecommendationPersistencePort;
 import ru.ssp55.superstrategyservice.recommendation.core.RecommendationDecision;
 import ru.ssp55.superstrategyservice.recommendation.core.TradeRecommendation;
 import ru.ssp55.superstrategyservice.recommendation.core.TradingStrategy;
 import ru.ssp55.superstrategyservice.registration.core.ServiceIdentity;
+import ru.ssp55.superstrategyservice.shared.app.TransactionRunner;
 import ru.ssp55.superstrategyservice.shared.core.RuntimeActivityCounters;
 
 import java.time.Clock;
@@ -17,7 +19,9 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Сценарий преобразования закрытой свечи в торговую рекомендацию и её публикации.
+ * Сценарий идемпотентной транзакционной обработки закрытой свечи:
+ * сохранение {@code sourceEventId}, расчёт и сохранение состояния стратегии,
+ * сохранение рекомендации до публикации и последующая неблокирующая отправка в Kafka.
  */
 @Slf4j
 public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
@@ -26,6 +30,8 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
     private final ServiceIdentity identity;
     private final PublishEligibilityPort eligibility;
     private final RecommendationEventPublisher publisher;
+    private final RecommendationPersistencePort persistencePort;
+    private final TransactionRunner transactionRunner;
     private final RuntimeActivityCounters counters;
     private final Clock clock;
 
@@ -37,10 +43,34 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
             RuntimeActivityCounters counters,
             Clock clock
     ) {
+        this(
+                strategy,
+                identity,
+                eligibility,
+                publisher,
+                new InMemoryRecommendationPersistencePort(),
+                TransactionRunner.direct(),
+                counters,
+                clock
+        );
+    }
+
+    public ProcessCandleRecommendationUseCase(
+            TradingStrategy strategy,
+            ServiceIdentity identity,
+            PublishEligibilityPort eligibility,
+            RecommendationEventPublisher publisher,
+            RecommendationPersistencePort persistencePort,
+            TransactionRunner transactionRunner,
+            RuntimeActivityCounters counters,
+            Clock clock
+    ) {
         this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
         this.identity = Objects.requireNonNull(identity, "identity must not be null");
         this.eligibility = Objects.requireNonNull(eligibility, "eligibility must not be null");
         this.publisher = Objects.requireNonNull(publisher, "publisher must not be null");
+        this.persistencePort = Objects.requireNonNull(persistencePort, "persistencePort must not be null");
+        this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner must not be null");
         this.counters = Objects.requireNonNull(counters, "counters must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
@@ -57,6 +87,29 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
                     .log("Skipped recommendation publishing because service is not registered");
             return;
         }
+
+        TradeRecommendation recommendation;
+        try {
+            recommendation = transactionRunner.executeInTransaction(() -> persistAndEvaluate(candle));
+        } catch (DuplicateCandleEventException duplicate) {
+            logDuplicate(candle);
+            return;
+        }
+
+        if (recommendation == null) {
+            logDuplicate(candle);
+            return;
+        }
+
+        publishAfterCommit(recommendation);
+    }
+
+    private TradeRecommendation persistAndEvaluate(MarketCandle candle) {
+        if (persistencePort.existsBySourceEventId(candle.eventId())) {
+            return null;
+        }
+
+        persistencePort.saveCandle(candle);
 
         long startedNanos = System.nanoTime();
         RecommendationDecision decision = strategy.evaluate(candle);
@@ -80,7 +133,11 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
                 processingTimeMs,
                 decision.metadata()
         );
+        persistencePort.saveRecommendation(recommendation);
+        return recommendation;
+    }
 
+    private void publishAfterCommit(TradeRecommendation recommendation) {
         try {
             CompletableFuture<Void> future = publisher.publish(recommendation, identity);
             if (future == null) {
@@ -94,6 +151,14 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
                     return;
                 }
                 counters.recordRecommendationPublished();
+                try {
+                    persistencePort.markRecommendationPublished(recommendation.recommendationId(), clock.instant());
+                } catch (Exception markError) {
+                    log.atWarn()
+                            .addKeyValue("recommendationId", recommendation.recommendationId())
+                            .addKeyValue("errorType", markError.getClass().getSimpleName())
+                            .log("Failed to mark recommendation as published in persistence");
+                }
                 log.atInfo()
                         .addKeyValue("eventId", recommendation.eventId())
                         .addKeyValue("recommendationId", recommendation.recommendationId())
@@ -112,6 +177,15 @@ public class ProcessCandleRecommendationUseCase implements MarketCandleHandler {
         } catch (Exception e) {
             logPublishFailure(recommendation, e);
         }
+    }
+
+    private void logDuplicate(MarketCandle candle) {
+        log.atInfo()
+                .addKeyValue("sourceEventId", candle.eventId())
+                .addKeyValue("runId", candle.runId())
+                .addKeyValue("ticker", candle.instrument().ticker())
+                .addKeyValue("sequenceNumber", candle.sequenceNumber())
+                .log("Skipped duplicate market candle event");
     }
 
     private void logPublishFailure(TradeRecommendation recommendation, Throwable error) {

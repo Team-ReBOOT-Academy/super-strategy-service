@@ -1,7 +1,7 @@
 package ru.ssp55.superstrategyservice.support;
 
-import ru.ssp55.superstrategyservice.port.out.ProcessedExecutionResultStore;
-import ru.ssp55.superstrategyservice.core.trading.ExecutionResultOutcome;
+import ru.ssp55.superstrategyservice.trading.port.out.ProcessedExecutionResultStore;
+import ru.ssp55.superstrategyservice.trading.domain.model.ExecutionResultOutcome;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

@@ -1,1 +1,1 @@
-org.springframework.boot.EnvironmentPostProcessor=ru.ssp55.superstrategyservice.config.DotEnvEnvironmentPostProcessor
+org.springframework.boot.EnvironmentPostProcessor=ru.ssp55.superstrategyservice.shared.config.DotEnvEnvironmentPostProcessor

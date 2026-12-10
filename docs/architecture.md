@@ -42,93 +42,98 @@ flowchart LR
 
 ## 2. Крупноузловая компонентная схема (Component Diagram)
 
-Сервис спроектирован по принципам **DDD**, **гексагональной (ядерной) архитектуры** (`core` ← `port` ← `application` ← `adapter` ← `config`) и **SOLID**:
-- **Слой `core`** (`trading`, `registration`, `health`, `shared`) содержит чистые доменные модели, объекты-значения и доменные политики (`EmaCrossoverEngine`, `SessionPhase`, `AlternatingTestTradingStrategy`, `RegistrationStateMachine`) и **не имеет ни одного импорта** из Spring, Kafka, Jackson, JPA и внешних слоёв.
-- **Слой `port`** (`port/in`, `port/out`) содержит только интерфейсы сценариев (`*UseCase`) и внешних контрактов (хранение, брокер, транзакции, проверка здоровья) и зависит исключительно от `core`.
-- **Слой `application`** (`trading`, `registration`, `health`) реализует входящие порты (`port/in`), оркестрирует `core` и обращается к внешнему миру только через `port/out`, также не содержа фреймворковых и адаптерных импортов.
-- **Слой `adapter`** разделён на входящие драйвящие адаптеры (`adapter/in/{web,kafka,lifecycle}`), исходящие адаптеры (`adapter/out/{kafka,persistence/{entity,repository}}`) и общий транспорт Kafka (`adapter/common/kafka` с `EventEnvelope`, `RegistrationListenerReadiness`, свойствами и условиями подключения). Входящие адаптеры `adapter/in` не зависят напрямую от `adapter/out`. Порты хранения в продакшене реализованы через **PostgreSQL + Flyway + Spring Data JPA**, а тестовые `InMemory`-заглушки вынесены строго в `src/test/java/.../support/`.
-- **Слой `config`** выступает единственным **Composition Root** (`SharedRuntimeConfig`, `HealthConfig`, `RegistrationConfig`, `TradingConfig`, `TradingKafkaConfig`, `PersistenceConfig`, `KafkaClientConfig`, `DotEnvEnvironmentPostProcessor`, `PlatformIdentityProperties`, `StrategyProperties`), где Spring собирает бины поверх портов и слоёв.
-- Инварианты слоёв и изоляция от фреймворков автоматически проверяются на каждом запуске тестов и в CI тестом `HexagonalArchitectureTest` (`src/test/java/ru/ssp55/superstrategyservice/architecture/HexagonalArchitectureTest.java`).
+Сервис организован по **Domain-Driven Design (DDD)** — на верхнем уровне выделены **ограниченные контексты (Bounded Contexts)** и общий минимальный **Shared Kernel**, а внутри каждого контекста соблюдается **гексагональная (ядерная) архитектура** (`domain` ← `port` ← `application` ← `adapter` ← `config`):
+
+- **`shared` (Shared Kernel и общая инфраструктура):**
+  - `domain` (`ServiceIdentity`, `RuntimeActivityCounters`), `port/out` (`TransactionRunner`), общие компоненты Kafka (`EventEnvelope`, свойства подключения и топиков, `@ConditionalOnKafkaEnabled`), `SpringTransactionRunner` и базовая Spring-конфигурация (`DotEnvEnvironmentPostProcessor`, `KafkaClientConfig`, `SharedPersistenceConfig`, `SharedRuntimeConfig`).
+  - Не зависит ни от одного из бизнес-контекстов (`registration`, `trading`, `health`).
+- **`registration` (Контекст регистрации и `heartbeat`):**
+  - `domain/model` — агрегат `RegistrationSession` и объекты-значения (`RegistrationStatus`, `RegistrationOutcome`, `RegistrationRequestCommand`, `HeartbeatSnapshot`).
+  - `port/in` & `port/out` — контракты регистрации и публикации `heartbeat`.
+  - `application` — `ManageRegistrationService` и `SendHeartbeatService`.
+  - `adapter` & `config` — `RegistrationResultKafkaListener`, `RegistrationAndHeartbeatScheduler`, `KafkaRegistrationPublisher`, `KafkaHeartbeatPublisher`, `RegistrationListenerReadiness`, `RegistrationConfig`.
+  - Не зависит от `trading` и `health`.
+- **`trading` (Контекст рыночных свечей, стратегий, рекомендаций и позиций):**
+  - `domain/model` — сущности и объекты-значения (`MarketCandle`, `Instrument`, `CandleStreamKey`, `TradingSessionPhase`, `TradeRecommendation` с фабрикой `forCandle`, `StreamIndicatorState`, `PositionSnapshot`, `ExecutionResultOutcome`, `StrategyType`, `ActiveStrategyStatus`), `domain/policy` (`TradingStrategy`, `EmaCrossoverEngine`, `EmaCalculator`, `EmaStrategyParameters`, `HoldTradingStrategy`, `AlternatingTestTradingStrategy`), `domain/exception` (`DuplicateCandleEventException`).
+  - `port/in` & `port/out` — сценарии приёма/обработки свечей, восстановления состояния, управления стратегией, обработки `execution.result` и порты хранения (`StrategyStateStore`, `PositionStore`, `RecommendationPersistencePort`, `ProcessedExecutionResultStore`, `PublishEligibilityPort`, `RecommendationEventPublisher`).
+  - `application` — `ReceiveMarketCandleService`, `ProcessCandleRecommendationService`, `HandleExecutionResultService`, `RestoreStrategyStateService`, `EmaCrossoverTradingStrategy`, `SwitchableTradingStrategy`.
+  - `adapter` & `config` — `CandleKafkaListener`, `RecommendationResultKafkaListener`, `StrategyController` (`GET/PUT /api/strategy`), `StateRecoveryStartupRunner`, `KafkaRecommendationPublisher`, `PostgreSQL + Flyway + JPA` (`entity`, `repository`, `Jpa*Store`) и Spring-конфигурация (`TradingConfig`, `TradingKafkaConfig`, `TradingPersistenceConfig`, `StrategyProperties`).
+  - Единственная точка связи с `registration` — адаптерный мост `PublishEligibilityPort` внутри `TradingKafkaConfig` (Context Map / ACL). Домен, порты, сценарии и адаптеры `trading` напрямую `registration` не импортируют.
+- **`health` (Контекст диагностики доступности):**
+  - `domain/model` (`ServiceHealth`, `ServiceComponentHealth`, статусы), `port` (`CheckHealthUseCase`, `HealthIndicatorPort`), `application` (`CheckComponentHealthService`), `adapter` (`HealthController`, `HealthResponseDto`, `KafkaHealthComponent`, `DatabaseHealthComponent`) и `HealthConfig`.
+  - Полностью изолирован от `registration` и `trading`.
+- **Автоматическая проверка архитектуры:** тест [`DddArchitectureTest`](../src/test/java/ru/ssp55/superstrategyservice/architecture/DddArchitectureTest.java) проверяет как границы ограниченных контекстов, так и гексагональные слои и отсутствие фреймворков в `domain`, `port` и `application`, а тестовые `InMemory`-заглушки вынесены в `src/test/java/.../support/`.
 
 ```mermaid
 flowchart TB
     subgraph External["Внешние системы и инфраструктура"]
         Kafka["Брокер Kafka (omsu.7bits.it:9094)"]
         PG["PostgreSQL в Docker Compose (порт 5433, миграции Flyway)"]
-        Client["Клиент диагностики и управления (HTTP)"]
+        Client["HTTP-клиент (мониторинг и управление)"]
     end
 
-    subgraph Service["super-strategy-service (Spring Boot, Java 27)"]
-        subgraph Config["Слой config (Composition Root)"]
-            Wiring["Spring @Configuration и @ConfigurationProperties"]
+    subgraph Service["super-strategy-service (DDD Bounded Contexts, Java 27)"]
+        subgraph Shared["shared (Shared Kernel & Common Infra)"]
+            SharedCore["domain: ServiceIdentity, RuntimeActivityCounters; port/out: TransactionRunner"]
+            SharedInfra["adapter/config: EventEnvelope, Kafka properties, SpringTransactionRunner, DotEnv"]
         end
 
-        subgraph AdapterIn["Слой adapter/in (входящие адаптеры)"]
-            WebIn["Web (HealthController GET /health, StrategyController GET/PUT /api/strategy)"]
-            KafkaIn["Kafka Consumers (CandleKafkaListener, RegistrationResult, RecommendationResult)"]
-            LifecycleIn["Lifecycle (RegistrationAndHeartbeatScheduler, StateRecoveryStartupRunner)"]
+        subgraph HealthBC["Bounded Context: health"]
+            HealthIn["adapter/in/web: HealthController (GET /health)"]
+            HealthApp["port -> application -> domain: CheckComponentHealthService"]
+            HealthOut["adapter/out: DatabaseHealthComponent, KafkaHealthComponent"]
         end
 
-        subgraph PortIn["Слой port/in (входящие порты)"]
-            InPorts["UseCase интерфейсы (CheckHealth, ManageActiveStrategy, ManageRegistration, SendHeartbeat, Receive/ProcessMarketCandle, HandleExecutionResult, RestoreStrategyState)"]
+        subgraph RegBC["Bounded Context: registration"]
+            RegIn["adapter/in: RegistrationResultKafkaListener, RegistrationAndHeartbeatScheduler"]
+            RegApp["port -> application -> domain: ManageRegistrationService, SendHeartbeatService, RegistrationSession"]
+            RegOut["adapter/out: KafkaRegistrationPublisher, KafkaHeartbeatPublisher"]
         end
 
-        subgraph Application["Слой application (сценарии использования)"]
-            HealthApp["CheckComponentHealthService"]
-            RegApp["ManageRegistrationService и SendHeartbeatService"]
-            TradingApp["ReceiveMarketCandleService, ProcessCandleRecommendationService, HandleExecutionResultService, RestoreStrategyStateService, SwitchableTradingStrategy, EmaCrossoverTradingStrategy"]
-        end
-
-        subgraph Core["Слой core (чистое доменное ядро)"]
-            DomainCore["Доменные модели и политики (trading, registration, health, shared)"]
-        end
-
-        subgraph PortOut["Слой port/out (исходящие порты)"]
-            OutPorts["Порты (HealthIndicatorPort, PublishEligibilityPort, *EventPublisher, StrategyStateStore, PositionStore, RecommendationPersistencePort, ProcessedExecutionResultStore, TransactionRunner)"]
-        end
-
-        subgraph AdapterOut["Слой adapter/out + adapter/common/kafka"]
-            KafkaCommon["adapter/common/kafka (EventEnvelope, RegistrationListenerReadiness, Kafka properties)"]
-            KafkaOut["Kafka Producers & Health (KafkaRegistrationPublisher, KafkaHeartbeatPublisher, KafkaRecommendationPublisher, KafkaHealthComponent)"]
-            PgOut["PostgreSQL + Flyway + JPA (entity, repository, Jpa*Store, SpringTransactionRunner, DatabaseHealthComponent)"]
+        subgraph TradingBC["Bounded Context: trading"]
+            TradingIn["adapter/in: CandleKafkaListener, RecommendationResultKafkaListener, StrategyController, StateRecoveryStartupRunner"]
+            TradingApp["port -> application: ProcessCandleRecommendationService, HandleExecutionResultService, RestoreStrategyStateService, SwitchableTradingStrategy"]
+            TradingDomain["domain (model, policy, exception): MarketCandle, TradeRecommendation, PositionSnapshot, EmaCrossoverEngine, AlternatingStrategy"]
+            TradingOut["adapter/out: KafkaRecommendationPublisher, JPA + PostgreSQL Stores"]
+            TradingBridge["config (Context Map Bridge): PublishEligibilityPort"]
         end
     end
 
-    Client -->|"GET /health, GET/PUT /api/strategy"| WebIn
-    Kafka -->|"account.registration.result, market.candle.*, strategy.recommendation.result"| KafkaIn
+    Client -->|"GET /health"| HealthIn
+    Client -->|"GET/PUT /api/strategy"| TradingIn
 
-    WebIn --> InPorts
-    KafkaIn --> InPorts
-    LifecycleIn --> InPorts
-    KafkaIn --> KafkaCommon
+    Kafka -->|"account.registration.result"| RegIn
+    RegOut -->|"account.registration.request, account.service.heartbeat"| Kafka
 
-    InPorts -.->|"Реализуются"| Application
-    Application --> Core
-    Application --> OutPorts
+    Kafka -->|"market.candle.*, strategy.recommendation.result"| TradingIn
+    TradingOut -->|"strategy.recommendation.created"| Kafka
+    TradingOut -->|"SQL / JDBC"| PG
+    HealthOut -->|"SQL / Metadata check"| PG
+    HealthOut -->|"Metadata check"| Kafka
 
-    KafkaOut -.->|"Реализует"| OutPorts
-    PgOut -.->|"Реализует"| OutPorts
-    KafkaOut --> KafkaCommon
-    KafkaOut -->|"account.registration.request, account.service.heartbeat, strategy.recommendation.created"| Kafka
-    PgOut -->|"SQL / JDBC"| PG
+    HealthIn --> HealthApp
+    HealthOut -.->|"Реализует HealthIndicatorPort"| HealthApp
 
-    Wiring -.->|"Связывает бины всех слоёв"| AdapterIn
-    Wiring -.->|"Связывает бины всех слоёв"| Application
-    Wiring -.->|"Связывает бины всех слоёв"| AdapterOut
+    RegIn --> RegApp
+    RegOut -.->|"Реализует Registration/Heartbeat порты"| RegApp
+    RegApp --> SharedCore
+
+    TradingIn --> TradingApp
+    TradingApp --> TradingDomain
+    TradingApp --> SharedCore
+    TradingOut -.->|"Реализует Store/Publisher порты"| TradingApp
+    TradingBridge -.->|"Адаптирует ManageRegistrationUseCase"| RegApp
+    TradingApp --> TradingBridge
 ```
 
-### Ответственность компонентов
+### Ответственность контекстов и слоёв
 
-| Слой | Компонент | Зона ответственности |
+| Контекст | Ключевые пакеты | Зона ответственности |
 | --- | --- | --- |
-| `adapter/in` | `web`, `kafka`, `lifecycle` | Приём HTTP (`HealthController`, `StrategyController`), чтение топиков Kafka (`*KafkaListener`, `MarketCandleMapper`), планировщик регистрации/heartbeat и стартовое восстановление состояния (`StateRecoveryStartupRunner`); ручное подтверждение оффсетов |
-| `adapter/common` | `adapter/common/kafka` | Общая транспортная обёртка `EventEnvelope`, синхронизатор готовности `RegistrationListenerReadiness`, условное включение Kafka и типизированные настройки топиков/подключения |
-| `adapter/out` | `Kafka*Publisher`, `KafkaHealthComponent`, `persistence` | Публикация событий в Kafka (`KafkaRegistrationPublisher`, `KafkaHeartbeatPublisher`, `KafkaRecommendationPublisher`), `entity`/`repository`/`Jpa*Store`/`SpringTransactionRunner` на PostgreSQL + Flyway, а также `DatabaseHealthComponent` |
-| `port/in` | `*UseCase` интерфейсы | Контракты всех пользовательских, событийных и lifecycle-сценариев (`CheckHealthUseCase`, `ManageActiveStrategyUseCase`, `ManageRegistrationUseCase`, `SendHeartbeatUseCase`, `ReceiveMarketCandleUseCase`, `ProcessMarketCandleUseCase`, `HandleExecutionResultUseCase`, `RestoreStrategyStateUseCase`) |
-| `port/out` | Порты хранения, брокера и диагностики | Узкие интерфейсы `StrategyStateStore`, `PositionStore`, `RecommendationPersistencePort`, `ProcessedExecutionResultStore`, `TransactionRunner`, `*EventPublisher`, `PublishEligibilityPort`, `HealthIndicatorPort` |
-| `application` | `*Service`, `SwitchableTradingStrategy`, `EmaCrossoverTradingStrategy` | Оркестрация сценариев без зависимостей от Spring/Kafka/JPA/Jackson; переключение активной стратегии в runtime и координация расчёта, сохранения и публикации |
-| `core` | `trading`, `registration`, `health`, `shared` | Чистые доменные модели с ценами в `BigDecimal`, `EmaCrossoverEngine` (EMA 9/21 и прогрев), `AlternatingTestTradingStrategy`, политика `SessionPhase` (`FLATTEN` → `CLOSE`), `RegistrationStateMachine`, `RuntimeActivityCounters` |
-| `config` | Composition Root (`*Config`, `*Properties`, `DotEnvEnvironmentPostProcessor`) | Чтение `.env` и `application.yaml`, конфигурирование бинов Spring и связывание реализаций портов без бизнес-логики |
+| `shared` | `domain`, `port/out`, `adapter`, `config` | Минимальный Shared Kernel (`ServiceIdentity`, `RuntimeActivityCounters`, `TransactionRunner`), общая обёртка `EventEnvelope`, настройки Kafka, `.env` и транзакционный раннер |
+| `health` | `domain/model`, `port`, `application`, `adapter`, `config` | Независимая диагностика `GET /health` (`database`, `messageBroker`) и агрегация общего статуса (`UP` / `DEGRADED`) без утечки секретов |
+| `registration` | `domain/model`, `port`, `application`, `adapter`, `config` | Агрегат `RegistrationSession` (`PENDING -> REGISTERED / REJECTED`), периодические попытки регистрации, `heartbeat` и синхронизация листенера (`RegistrationListenerReadiness`) |
+| `trading` | `domain/{model,policy,exception}`, `port`, `application`, `adapter`, `config` | Приём и валидация свечей, идемпотентность по `sourceEventId`, стратегии (`EMA Crossover 9/21`, `HOLD`, `ALTERNATING`), фазы сессии (`FLATTEN` → `CLOSE`), учёт `EXECUTED` позиций, сохранение и восстановление из PostgreSQL |
 
 ---
 

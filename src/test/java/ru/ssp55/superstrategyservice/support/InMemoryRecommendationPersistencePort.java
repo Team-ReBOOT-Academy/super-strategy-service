@@ -1,9 +1,9 @@
 package ru.ssp55.superstrategyservice.support;
 
-import ru.ssp55.superstrategyservice.core.trading.MarketCandle;
-import ru.ssp55.superstrategyservice.core.trading.DuplicateCandleEventException;
-import ru.ssp55.superstrategyservice.port.out.RecommendationPersistencePort;
-import ru.ssp55.superstrategyservice.core.trading.TradeRecommendation;
+import ru.ssp55.superstrategyservice.trading.domain.model.MarketCandle;
+import ru.ssp55.superstrategyservice.trading.domain.exception.DuplicateCandleEventException;
+import ru.ssp55.superstrategyservice.trading.port.out.RecommendationPersistencePort;
+import ru.ssp55.superstrategyservice.trading.domain.model.TradeRecommendation;
 
 import java.time.Instant;
 import java.util.Map;

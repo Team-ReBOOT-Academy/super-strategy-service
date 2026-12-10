@@ -1,8 +1,8 @@
 package ru.ssp55.superstrategyservice.support;
 
-import ru.ssp55.superstrategyservice.core.trading.CandleStreamKey;
-import ru.ssp55.superstrategyservice.port.out.StrategyStateStore;
-import ru.ssp55.superstrategyservice.core.trading.StreamIndicatorState;
+import ru.ssp55.superstrategyservice.trading.domain.model.CandleStreamKey;
+import ru.ssp55.superstrategyservice.trading.port.out.StrategyStateStore;
+import ru.ssp55.superstrategyservice.trading.domain.model.StreamIndicatorState;
 
 import java.util.List;
 import java.util.Map;

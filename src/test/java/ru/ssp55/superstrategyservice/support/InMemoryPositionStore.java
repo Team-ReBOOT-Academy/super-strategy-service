@@ -1,7 +1,7 @@
 package ru.ssp55.superstrategyservice.support;
 
-import ru.ssp55.superstrategyservice.port.out.PositionStore;
-import ru.ssp55.superstrategyservice.core.trading.PositionSnapshot;
+import ru.ssp55.superstrategyservice.trading.port.out.PositionStore;
+import ru.ssp55.superstrategyservice.trading.domain.model.PositionSnapshot;
 
 import java.util.List;
 import java.util.Map;
